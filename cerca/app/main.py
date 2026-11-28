@@ -13,6 +13,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlencode
 
 import httpx
@@ -58,6 +59,8 @@ from .musica import Musica
 from .musica_download import ScaricaMusica
 from .navidrome import Navidrome, credenziali
 from .ordine_download import OrdineDownload, posizioni
+from .priorita_download import PrioritaDownload
+from .priorita_download import valore as valore_priorita
 from .prowlarr import Prowlarr, contenuto
 from .pulizia import Pulizia
 from .puntate_italiane import PuntateItaliane, ricorda_titoli
@@ -119,7 +122,9 @@ class Servizi:
         self.automatici = Automatici(config, self.radarr, self.serie, self.qbit)
         self.avvisi_italiano = AvvisiItaliano(config, self.archivio, self.radarr, self.serie, self.avvisami.notifica)
         self.automatici.avvisi = self.avvisi_italiano
-        self.ordine = OrdineDownload(self.archivio, self.qbit)
+        self.priorita = PrioritaDownload(self.archivio, self.qbit, self.automatici)
+        self.download.priorita = self.priorita
+        self.ordine = OrdineDownload(self.archivio, self.qbit, self.priorita)
         self.puntate_italiane = PuntateItaliane(config, self.archivio, self.serie, self.prowlarr, self.download)
         # le fonti dirette degli anime: link HTTP, preferiti ai torrent
         self.siti_anime = {"animeunity": AnimeUnity(config), "animeworld": AnimeWorld(config),
@@ -134,7 +139,7 @@ class Servizi:
                                             self.avvisami.notifica)
         self.scoperte = Scoperte(config, self.archivio, client, self.jellyfin, self.musica, self.deezer,
                                  self.importa_musica)
-        self.pulizia = Pulizia(config, self.archivio, client, self.qbit, self.jellyfin, self.avvisami)
+        self.pulizia = Pulizia(config, self.archivio, self.qbit, self.avvisami)
         self.disco = ControlloDisco(config, self.archivio, self.avvisami, self.pulizia)
         self.libreria = Libreria(config, self.archivio, client, self.qbit, self.jellyfin, self.download, self.serie)
         self.foto_profili = FotoProfili(self.archivio, client, self.jellyfin)
@@ -183,6 +188,7 @@ async def ciclo_di_vita(app: FastAPI):
             asyncio.create_task(dopo(90, servizi.serie.sorveglia_importazioni(servizi.jellyfin))),
             asyncio.create_task(servizi.automatici.ricerca_notturna()),
             asyncio.create_task(dopo(45, servizi.ordine.ciclo())),
+            asyncio.create_task(dopo(50, servizi.priorita.ciclo())),
             asyncio.create_task(dopo(180, servizi.automatici.ciclo_tracce())),
             asyncio.create_task(dopo(120, servizi.avvisi_italiano.ciclo())),
             asyncio.create_task(dopo(150, servizi.importa_musica.ciclo())),
@@ -1266,8 +1272,39 @@ async def api_download_gruppi(request: Request):
         cerca = con_coda_qbit(cerca, torrent, {h.lower(): p for h, p in posizioni(torrent).items()})
     except Exception:  # noqa: BLE001 - senza qBittorrent si mostra lo stato salvato
         pass
-    return {"gruppi": raggruppa(coda, attesa, cerca, s.automatici.preferita), "lingua_preferita": s.automatici.preferita,
-            "novita": s.avvisi_italiano.recenti()}
+    s.priorita.ricorda_coda(coda)  # così i torrent di Radarr/Sonarr sanno subito la priorità della loro scheda
+
+    def priorita(chiave: str) -> tuple[str, int]:
+        livello = s.priorita.livello(chiave)
+        return livello, valore_priorita(livello)
+
+    gruppi = raggruppa(coda, attesa, cerca, s.automatici.preferita, priorita=priorita)
+    s.priorita.visti({g["chiave"] for g in gruppi})
+    return {"gruppi": gruppi, "lingua_preferita": s.automatici.preferita, "novita": s.avvisi_italiano.recenti()}
+
+
+class Priorita(BaseModel):
+    gruppo: str = Field(min_length=1, max_length=200)
+    livello: Literal["basso", "medio", "urgente", "urgentissimo"]
+
+
+SPIEGA_PRIORITA = {
+    "urgentissimo": "va a tutta velocità e tutto il resto scende al minimo finché non finisce.",
+    "urgente": "passa davanti ai medi e ai bassi, che rallentano finché non finisce.",
+    "medio": "scarica insieme agli altri, come sempre.",
+    "basso": "va al minimo finché c'è qualcosa di più importante da scaricare.",
+}
+
+
+@app.post("/api/download/priorita")
+async def api_download_priorita(request: Request, corpo: Priorita):
+    """La priorità di una scheda (un film, o una serie con tutte le sue puntate)."""
+    s = servizi(request)
+    await asyncio.to_thread(s.priorita.imposta, corpo.gruppo, corpo.livello)
+    with contextlib.suppress(Exception):  # subito, senza aspettare il prossimo giro (15 secondi)
+        await s.priorita.applica(await s.qbit.tutti(), s.download.http_attivi())
+    nome = corpo.livello.capitalize()
+    return {"livello": corpo.livello, "messaggio": f"{nome}: {SPIEGA_PRIORITA[corpo.livello]}"}
 
 
 @app.post("/api/avvisi-lingua/visti")
@@ -1376,8 +1413,21 @@ async def api_serie_apri(request: Request, dati: RichiestaSerie):
     return risposta
 
 
+def con_lingua(stagioni: list[dict], automatici) -> list[dict]:
+    """Alle puntate in Jellyfin la lingua del file: quelle non nella preferita si possono cercare di nuovo."""
+    for st in stagioni:
+        for p in st["puntate"]:
+            file = p.pop("_file", None)
+            if p["stato"] == "pronta" and file:
+                lingua = automatici._lingua(file)
+                p.update(lingua=lingua or "lingua sconosciuta", preferita=lingua == automatici.preferita,
+                         lingua_preferita=automatici.preferita)
+    return stagioni
+
+
 async def _puntate_e_anime(s, serie_id: int) -> dict:
     stagioni = con_download_cerca(await s.serie.puntate(serie_id), s.archivio.download_puntate(serie_id))
+    stagioni = con_lingua(stagioni, s.automatici)
     stato = s.anime.leggi(serie_id)
     return {"serie_id": serie_id, "stagioni": stagioni,
             "diretti": {"attivo": s.anime.attivo, "collegamenti": s.anime.collegamenti(serie_id), "da": stato["da"],
@@ -1399,6 +1449,28 @@ class SceltaPuntate(BaseModel):
 def _uscita(e: dict) -> bool:
     quando = e.get("airDateUtc") or ""
     return bool(quando) and quando[:19] <= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+
+
+class SceltaItaliano(BaseModel):
+    puntate: list[int] = Field(default_factory=list, max_length=200)
+    stagione: int | None = None
+
+
+@app.post("/api/serie/{serie_id}/italiano")
+async def api_serie_italiano(request: Request, serie_id: int, dati: SceltaItaliano):
+    """Riprova adesso a cercare nella lingua preferita puntate già scaricate (o una stagione intera)."""
+    s = servizi(request)
+    ids = list(dati.puntate)
+    if dati.stagione is not None:
+        stagioni = con_lingua(await s.serie.puntate(serie_id), s.automatici)
+        ids += [p["id"] for st in stagioni if st["numero"] == dati.stagione for p in st["puntate"]
+                if p["stato"] == "pronta" and not p.get("preferita")]
+    if not ids:
+        raise ErroreServizio("Qui non c'è niente da cercare in un'altra lingua.",
+                             "Le puntate di questa stagione sono già nella lingua che preferisci.")
+    messaggio = await s.puntate_italiane.forza(serie_id, ids)
+    s.automatici._attesa = None  # la pagina Download si aggiorna subito
+    return {"messaggio": messaggio}
 
 
 @app.post("/api/serie/{serie_id}/scarica")

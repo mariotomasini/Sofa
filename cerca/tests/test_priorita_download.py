@@ -1,0 +1,182 @@
+"""Priorità dei download: chi va a tutta velocità, chi al minimo, chi entra prima nella coda dei siti."""
+
+import asyncio
+import time
+
+from app.gruppi_download import raggruppa
+from app.ordine_download import ordine_voluto
+from app.priorita_download import (
+    CHIAVE,
+    LENTO,
+    PrioritaDownload,
+    TurnoConPriorita,
+    da_cambiare,
+    limiti_voluti,
+    valore,
+)
+
+URGENTISSIMO, URGENTE, MEDIO, BASSO = valore("urgentissimo"), valore("urgente"), valore("medio"), valore("basso")
+
+
+def t(h, stato="downloading", limite=0, progresso=0.5):
+    return {"hash": h * 40, "state": stato, "dl_limit": limite, "progress": progresso, "tags": ""}
+
+
+def test_valore_e_predefinito():
+    assert valore(None) == valore("medio") == valore("boh")
+    assert BASSO < MEDIO < URGENTE < URGENTISSIMO
+
+
+def test_il_piu_urgente_a_tutta_velocita_gli_altri_al_minimo():
+    torrent = [t("a"), t("b"), t("c")]
+    livelli = {"a" * 40: URGENTISSIMO, "b" * 40: MEDIO, "c" * 40: BASSO}
+    voluti, lenti = limiti_voluti(torrent, lambda x: livelli[x["hash"]], {7: URGENTE})
+    assert voluti == {"a" * 40: 0, "b" * 40: LENTO, "c" * 40: LENTO}
+    assert lenti == {7}
+
+
+def test_tutti_medi_nessuno_rallenta():
+    voluti, lenti = limiti_voluti([t("a"), t("b")], lambda _x: MEDIO, {3: MEDIO})
+    assert voluti == {"a" * 40: 0, "b" * 40: 0} and lenti == set()
+
+
+def test_un_urgente_senza_fonti_non_rallenta_nessuno():
+    torrent = [t("a", stato="stalledDL"), t("b"), t("c", progresso=1)]
+    livelli = {"a" * 40: URGENTISSIMO, "b" * 40: MEDIO, "c" * 40: URGENTISSIMO}
+    voluti, _ = limiti_voluti(torrent, lambda x: livelli[x["hash"]], {})
+    assert voluti == {"b" * 40: 0}
+
+
+def test_un_download_diretto_urgente_rallenta_i_torrent():
+    voluti, lenti = limiti_voluti([t("a")], lambda _x: MEDIO, {5: URGENTE, 6: MEDIO})
+    assert voluti == {"a" * 40: LENTO} and lenti == {6}
+
+
+def test_cambi_solo_dove_servono_e_mai_i_limiti_a_mano():
+    torrent = [t("a", limite=LENTO), t("b"), t("c", limite=500_000), t("d", limite=-1),
+               t("e", stato="pausedDL", limite=LENTO)]
+    voluti = {"a" * 40: 0, "b" * 40: LENTO, "c" * 40: 0, "d" * 40: 0}
+    assert da_cambiare(torrent, voluti) == {0: ["a" * 40, "e" * 40], LENTO: ["b" * 40]}
+
+
+def test_coda_di_qbittorrent_prima_i_piu_urgenti():
+    torrent = [{"hash": h * 40, "name": n, "priority": i + 1, "added_on": i} for i, (h, n) in
+               enumerate([("a", "Dune.2024"), ("b", "Dark.S01E01"), ("c", "Dark.S01E02"), ("d", "Lost.S01E01")])]
+    livelli = {"d" * 40: URGENTE}
+    assert ordine_voluto(torrent, [], lambda h: livelli.get(h, MEDIO)) == ["d" * 40, "a" * 40, "b" * 40, "c" * 40]
+
+
+def test_le_schede_piu_urgenti_prima_a_parita_di_stato():
+    cerca = [{"id": i, "titolo": n, "tmdb_id": i, "anno": "", "stato": "in_corso", "percentuale": 10}
+             for i, n in [(1, "Alba"), (2, "Zeta"), (3, "Media")]]
+    livelli = {"tmdb:2": ("urgentissimo", URGENTISSIMO), "tmdb:1": ("basso", BASSO)}
+    gruppi = raggruppa([], [], cerca, priorita=lambda k: livelli.get(k, ("medio", MEDIO)))
+    assert [g["titolo"] for g in gruppi] == ["Zeta", "Media", "Alba"]
+    assert gruppi[0]["priorita"] == "urgentissimo" and gruppi[0]["priorita_modificabile"]
+
+
+def test_pronto_non_si_cambia_priorita():
+    cerca = [{"id": 1, "titolo": "Fatto", "tmdb_id": 1, "anno": "", "stato": "importato", "aggiornato": time.time()}]
+    assert not raggruppa([], [], cerca)[0]["priorita_modificabile"]
+
+
+class ArchivioFinto:
+    def __init__(self, download=()):
+        self.dati = {}
+        self.voci = {d["id"]: d for d in download}
+
+    def stato_leggi(self, k):
+        return self.dati.get(k)
+
+    def stato_scrivi(self, k, v):
+        self.dati[k] = v
+
+    def download(self, i):
+        return self.voci.get(i)
+
+    def download_per_hash(self, h):
+        return next((d for d in self.voci.values() if d.get("hash") == h), None)
+
+
+class QbitFinto:
+    def __init__(self):
+        self.limiti = []
+
+    async def limita_download(self, hash_torrent, limite):
+        self.limiti.append((sorted(hash_torrent), limite))
+
+
+def test_imposta_ricorda_e_medio_non_si_salva():
+    archivio = ArchivioFinto()
+    p = PrioritaDownload(archivio, QbitFinto())
+    p.imposta("serie:3", "urgente")
+    assert PrioritaDownload(archivio, None).livello("serie:3") == "urgente"  # resta dopo un riavvio
+    p.imposta("serie:3", "medio")
+    assert p.livello("serie:3") == "medio" and archivio.dati[CHIAVE] == "{}"
+
+
+def test_dimentica_le_schede_sparite_da_giorni():
+    archivio = ArchivioFinto()
+    p = PrioritaDownload(archivio, None)
+    p.imposta("film:1", "basso")
+    p.imposta("film:2", "urgente")
+    p._tutti()["film:1"]["visto"] = time.time() - 4 * 24 * 3600
+    p._tutti()["film:2"]["visto"] = time.time() - 4 * 24 * 3600
+    p.visti({"film:2"})
+    assert p.livello("film:1") == "medio" and p.livello("film:2") == "urgente"
+
+
+def test_applica_torrent_di_sonarr_e_di_cerca():
+    puntata = {"id": 9, "serie": 4, "titolo": "Dark · Stagione 1 · Episodio 1", "tmdb_id": None, "stato": "in_corso"}
+    archivio = ArchivioFinto([puntata])
+    qbit = QbitFinto()
+    p = PrioritaDownload(archivio, qbit)
+    p.imposta("film:7", "urgentissimo")  # un film di Radarr
+    p.ricorda_coda([{"hash": "a" * 40, "gruppo": "film:7"}])
+    torrent = [t("a"), {**t("b"), "tags": "mediabox-9"}, t("c")]
+    asyncio.run(p.applica(torrent, {9}))
+    assert qbit.limiti == [(["b" * 40, "c" * 40], LENTO)]
+    assert p.rallentato(9)
+    # ora la serie (Cerca, puntata 9) diventa urgentissima anche lei: nessuno dei due rallenta più
+    p.imposta("serie:4", "urgentissimo")
+    qbit.limiti.clear()
+    asyncio.run(p.applica([t("a"), {**t("b", limite=LENTO), "tags": "mediabox-9"}, t("c", limite=LENTO)], {9}))
+    assert qbit.limiti == [(["b" * 40], 0)]
+    assert not p.rallentato(9)
+
+
+def test_turno_entra_prima_il_piu_urgente():
+    async def prova():
+        turno = TurnoConPriorita(1)
+        livelli = {"medio": MEDIO, "urgente": MEDIO, "basso": BASSO}
+        ordine = []
+        await turno.entra(lambda: MEDIO)  # il posto è occupato
+
+        async def aspetta(nome):
+            async with turno.turno(lambda: livelli[nome]):
+                ordine.append(nome)
+
+        compiti = [asyncio.create_task(aspetta(n)) for n in ("basso", "medio", "urgente")]
+        await asyncio.sleep(0)
+        livelli["urgente"] = URGENTE  # cambiato mentre aspetta: conta quello nuovo
+        turno.esci()
+        await asyncio.gather(*compiti)
+        return ordine
+
+    assert asyncio.run(prova()) == ["urgente", "medio", "basso"]
+
+
+def test_turno_annullato_mentre_aspetta_non_blocca_gli_altri():
+    async def prova():
+        turno = TurnoConPriorita(1)
+        await turno.entra(lambda: MEDIO)
+        annullato = asyncio.create_task(turno.entra(lambda: URGENTISSIMO))
+        dopo = asyncio.create_task(turno.entra(lambda: BASSO))
+        await asyncio.sleep(0)
+        annullato.cancel()
+        await asyncio.sleep(0)
+        turno.esci()
+        await asyncio.wait_for(dopo, 1)
+        return turno.occupati
+
+    assert asyncio.run(prova()) == 1

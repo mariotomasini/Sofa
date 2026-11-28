@@ -61,9 +61,7 @@ class Config:
     animeworld_url: str = field(default_factory=lambda: _env("ANIMEWORLD_URL", "https://www.animeworld.ac").rstrip("/"))
     # StreamingCommunity (film e serie): spento finché non scrivi l'indirizzo, che cambia spesso
     streamingcommunity_url: str = field(default_factory=lambda: _env("STREAMINGCOMMUNITY_URL").rstrip("/"))
-    pulizia_visti: bool = field(default_factory=lambda: _env("PULIZIA_VISTI", "no").lower() in VERO)
     # un valore scritto male nel .env non deve impedire a Cerca di partire
-    pulizia_giorni: int = field(default_factory=lambda: _numero(_env("PULIZIA_GIORNI", "30"), 30))
     soglia_disco: float = field(default_factory=lambda: _decimale(_env("SOGLIA_DISCO_LIBERO", "10"), 10.0))
     utente: str = field(default_factory=lambda: _env("ADMIN_USER", "admin"))
     password: str = field(default_factory=lambda: _env("ADMIN_PASSWORD"))

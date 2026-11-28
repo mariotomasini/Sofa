@@ -391,6 +391,7 @@ class Automatici:
                     file = e.get("episodeFile") or {}
                     titolo = f"{(e.get('series') or {}).get('title', '')} · {episodio(e)}"
                     voci.append(self._voce(titolo, file.get("relativePath", ""), self._lingua(file), tipo="serie",
+                                           ids=[e.get("id")], serie_id=e.get("seriesId"),
                                            **gruppo_serie(e.get("series"), e.get("seriesId"), episodio(e))))
             except Exception:  # noqa: BLE001
                 log.warning("Elenco da migliorare di Sonarr non disponibile", exc_info=True)

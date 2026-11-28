@@ -41,7 +41,7 @@ GRUPPI = {
     "WITH_SONARR": "guardi", "WITH_ANIME": "guardi", "WITH_LIDARR": "guardi", "WITH_NAVIDROME": "guardi",
     "WITH_IMMICH": "guardi",
     "WITH_BAZARR": "guardi", "WITH_TGARR": "guardi",
-    "PULIZIA_VISTI": "pc", "AGGIORNAMENTI_AUTOMATICI": "pc", "WITH_BESZEL": "pc", "WITH_FLARESOLVERR": "pc",
+    "AGGIORNAMENTI_AUTOMATICI": "pc", "WITH_BESZEL": "pc", "WITH_FLARESOLVERR": "pc",
 }
 TITOLI_VOCI = {
     "WITH_SONARR": ("Serie TV", "Sonarr le scarica e le ordina per stagioni."),
@@ -55,8 +55,6 @@ TITOLI_VOCI = {
     "WITH_BAZARR": ("Sottotitoli automatici", "Bazarr cerca i sottotitoli nelle lingue che scegli."),
     "WITH_TGARR": ("Telegram come fonte",
                    "tgarr cerca film e serie nei canali e nei gruppi del tuo account Telegram, anche privati."),
-    "PULIZIA_VISTI": ("Pulizia quando il disco è pieno",
-                      "Toglie i film e gli episodi già visti da più di 30 giorni. Mai i preferiti."),
     "AGGIORNAMENTI_AUTOMATICI": ("Aggiornamenti automatici", "Di notte installa le nuove versioni di mediabox."),
     "WITH_BESZEL": ("Grafici del PC", "Processore, memoria, dischi e temperatura, con avvisi."),
     "WITH_FLARESOLVERR": ("Aiuto per i siti protetti", "FlareSolverr serve ad alcuni indexer protetti da Cloudflare."),

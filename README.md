@@ -16,7 +16,7 @@ Con mediabox puoi:
 - vedere **i film di tendenza e le nuove uscite** al cinema in Italia;
 - avere i **sottotitoli in italiano** (e nelle lingue che scegli) scaricati in automatico;
 - scoprire **musica nuova** simile a quella che ascolti, e le tendenze della settimana;
-- tenere d'occhio **spazio, processore e temperatura**, con **pulizia automatica** quando il disco si riempie;
+- tenere d'occhio **spazio, processore e temperatura**, con **pulizia dei download abbandonati** quando il disco si riempie;
 - ricevere da solo gli **aggiornamenti** di mediabox quando esce una nuova versione;
 - usare tutto anche **da fuori casa**, senza aprire porte sul router (Tailscale).
 
@@ -84,7 +84,7 @@ L'installer non fa domande nel terminale (a parte la password del tuo utente, pe
 3. ti scrive l'indirizzo da aprire nel browser, ad esempio **`http://mediabox.local`**. Va bene anche il telefono, se è sulla stessa rete;
 4. nel browser una **procedura guidata** ti chiede, un passo alla volta:
    - la **password** di amministrazione;
-   - **cosa guardi**: serie TV, anime, musica, sottotitoli, pulizia, aggiornamenti…;
+   - **cosa guardi**: serie TV, anime, musica, sottotitoli, aggiornamenti…;
    - **dove salvare** film e musica, con lo spazio libero di ogni disco e quello consigliato;
    - gli **avvisi sul telefono**, con un pulsante per mandare una notifica di prova;
 5. premi **Installa** e segui l'avanzamento: i passi si spuntano uno alla volta e vedi quale programma sta scaricando;
@@ -266,6 +266,17 @@ Puoi anche aggiungere i torrent direttamente da **qBittorrent** con la categoria
 
 Per proteggerti da torrent falsi, qBittorrent **non scarica mai programmi** (`.exe`, `.bat`, `.scr`...).
 
+### Priorità dei download
+
+Nella pagina **Download** tocca una copertina: in alto scegli la priorità di quel film, o di tutta la serie (anche le puntate che arriveranno dopo).
+
+- **Urgentissimo**: va a tutta velocità e tutto il resto scende al minimo finché non finisce;
+- **Urgente**: passa davanti ai medi e ai bassi;
+- **Medio**: com'è sempre stato, tutti insieme. È la priorità di partenza di ogni download;
+- **Basso**: va al minimo finché c'è qualcosa di più importante da scaricare.
+
+Quelli rallentati non si fermano: restano collegati alle fonti e ripartono a tutta velocità appena il più urgente finisce. Un download urgente che per ora nessuno condivide non rallenta gli altri. Vale per i torrent (anche quelli di Radarr e Sonarr) e per i download diretti; nelle code dei siti degli anime passa avanti il più urgente. Sulle copertine un'etichetta mostra le priorità diverse da *Medio*.
+
 ### Upload ridotto al minimo
 
 qBittorrent è impostato in modo fisso così:
@@ -292,6 +303,8 @@ Attivale dalle **impostazioni** (`/impostazioni`, voce *Serie TV*): viene instal
 - **Da Cerca** (mondo *Serie TV*): tocca una serie, nella home o tra i risultati, e premi **Scarica tutte** (oppure scegli una stagione o una puntata). Cerca la aggiunge a Sonarr con la qualità giusta (e nella cartella Anime se è un anime), e Sonarr scarica le puntate già uscite e, con *Scarica tutte*, anche quelle nuove appena escono.
 - **Da questa puntata in avanti**: nella finestra della serie, accanto a ogni puntata non ancora scaricata, c'è il tasto **Da qui**. Scarica quella puntata e tutte quelle dopo (anche delle stagioni successive) già uscite, e poi quelle nuove appena escono. Le puntate prima restano come sono: comodo se hai già visto l'inizio altrove o se vuoi riprendere da metà.
 - **Puntate nuove con il titolo italiano**: Sonarr cerca i torrent solo con il titolo inglese, quindi molte serie italiane non le trova da solo (*Mare fuori* per lui è *The Sea Beyond*). Per questo ogni 3 ore Cerca prende le puntate già uscite che Sonarr non ha ancora trovato e le cerca da sola con il titolo italiano, quello originale e quelli di Sonarr. Scarica la versione nella tua lingua preferita (la puntata singola, o la stagione intera se ne mancano più di una), solo se ha abbastanza fonti, e a download finito la consegna a Sonarr: la puntata compare in Jellyfin. Il titolo italiano Cerca lo impara quando apri la serie dalla sua finestra: per le serie aggiunte prima di questa versione basta aprirla una volta.
+- **Anche mentre scarica in un'altra lingua**: se Sonarr sta scaricando una puntata in inglese (o in un'altra lingua che non è la preferita), ogni mezz'ora Cerca cerca la versione nella tua lingua. Se la trova parte quella e il download di Sonarr si annulla. Se però è già al 90% lo lascia finire, e la versione buona lo sostituisce appena arriva. I download senza lingua scritta (per esempio *MULTi*, che può avere anche l'italiano) non si toccano. Nella pagina Download, sotto quella puntata, c'è scritto che la sta cercando.
+- **Riprovare a mano in italiano**: nella finestra della serie le puntate già in Jellyfin in un'altra lingua hanno la lingua in giallo e il tasto **In italiano** (la lingua è quella che preferisci). Toccalo per cercarla subito, anche con i torrent già provati. Se in una stagione ce ne sono più di una, in alto c'è il tasto per cercarle tutte insieme. Lo stesso tasto c'è nella pagina Download, sotto le puntate che aspettano la versione in italiano. Quello che Cerca trova parte subito e sostituisce il file quando arriva. Il resto lo chiede anche a Sonarr, che lo sostituisce appena esce.
 - Le puntate finiscono in `Serie/Nome serie (Anno)/Stagione 01/`. Puoi sempre usare anche Sonarr direttamente ("Apri in Sonarr"), per esempio per scaricare solo una stagione.
 - In Jellyfin ogni serie è **una sola scheda**, divisa in **stagioni** ed **episodi**.
 - Jellyfin ricorda per ogni utente **gli episodi già visti** e **dove ti sei fermato**: in home trovi "Continua a guardare" e "Prossimi episodi". Se in casa siete in più, scrivili in *Utenti di casa* nelle impostazioni (vedi [Primi passi](#primi-passi)).
@@ -426,9 +439,8 @@ mediabox impostazioni
    [ ] 3. Musica con Lidarr (scarica e ordina per artista e album)
    [✔] 4. Sottotitoli automatici (Bazarr)
    [✔] 5. FlareSolverr (aiuta gli indexer protetti da Cloudflare)
-   [ ] 6. Pulizia automatica dei film ed episodi già visti quando il disco è quasi pieno
-   [ ] 7. Beszel (grafici di processore, memoria, dischi e temperatura, con avvisi)
-   [✔] 8. Aggiornamenti automatici di mediabox quando esce una nuova versione
+   [ ] 6. Beszel (grafici di processore, memoria, dischi e temperatura, con avvisi)
+   [✔] 7. Aggiornamenti automatici di mediabox quando esce una nuova versione
 
        l. Lingue dei sottotitoli: it,en
        n. Notifiche sul telefono (ntfy): non impostate
@@ -457,19 +469,9 @@ Il **Pannello** (`http://mediabox.local:8081`, da Cerca: voce *Pannello*) è la 
 
 ### Avviso e pulizia automatica
 
-Quando lo spazio libero scende sotto il **10%** (si cambia con `SOGLIA_DISCO_LIBERO` nel file `.env`), mediabox fa pulizia da solo:
+Quando lo spazio libero scende sotto il **10%** (si cambia con `SOGLIA_DISCO_LIBERO` nel file `.env`), mediabox toglie da solo soltanto i **download abbandonati**, cioè download falliti o annullati che nessuno usa più da almeno 14 giorni.
 
-1. **sempre**: toglie i **download abbandonati**, cioè download falliti o annullati che nessuno usa più da almeno 14 giorni;
-2. **solo se la attivi** (impostazioni, voce *Pulizia quando il disco è pieno*): toglie anche **film ed episodi già visti da più di 30 giorni**, partendo dai più vecchi, finché lo spazio torna sufficiente.
-
-La pulizia non tocca mai:
-
-- i **preferiti** (❤️ in Jellyfin);
-- quello che qualcuno sta ancora guardando;
-- la musica e le registrazioni;
-- i film che hai copiato tu a mano.
-
-I film e gli episodi tolti non vengono riscaricati: Radarr e Sonarr smettono di seguirli. Se ne vuoi uno indietro, riaggiungilo da Cerca.
+Film, serie, episodi (anche già visti), musica e registrazioni **non si cancellano mai da soli**: quando serve spazio li elimini tu dalla pagina **Spazio** (vedi [Eliminare a mano](#eliminare-a-mano)).
 
 Se dopo la pulizia lo spazio è ancora poco, ricevi un avviso sul telefono (ntfy) e in Cerca compare un riquadro rosso.
 
@@ -488,7 +490,7 @@ In **Altro** ci sono le cartelle dentro *film*, *serie* e *anime* che né Radarr
 
 Ogni eliminazione finisce nell'elenco *Pulizie fatte*.
 
-Nella pagina **Spazio** di Cerca una lancetta mostra quanto disco è usato, con in rosso la zona in cui parte la pulizia automatica. Sotto vedi cosa si potrebbe liberare, puoi lanciare la pulizia a mano tenendo premuto **"Libera"** e trovi l'elenco di tutto quello che è stato tolto. La pagina **Controllo servizi** ricorda, in questo browser, gli ultimi controlli di ogni servizio con una fila di barrette: si vede subito se un servizio "va e viene".
+Nella pagina **Spazio** di Cerca una lancetta mostra quanto disco è usato, con in rosso la zona in cui si tolgono i download abbandonati. Sotto vedi cosa si potrebbe liberare, puoi lanciare la pulizia a mano tenendo premuto **"Libera"** e trovi l'elenco di tutto quello che è stato tolto. La pagina **Controllo servizi** ricorda, in questo browser, gli ultimi controlli di ogni servizio con una fila di barrette: si vede subito se un servizio "va e viene".
 
 ![Pagina Spazio](docs/cerca-spazio.png)
 

@@ -65,12 +65,21 @@ async function chiama(percorso, opzioni = {}) {
   return dati;
 }
 
-function inviaJSON(percorso, corpo) {
+function inviaJSON(percorso, corpo, attesa) {
   return chiama(percorso, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corpo),
+    attesa,
   });
+}
+
+// "Cerca in italiano" su puntate già scaricate: la ricerca sugli indexer può metterci un po'
+const ATTESA_RICERCA = 120000;
+function tastoItaliano(lingua, dati, etichetta = "", testo = "") {
+  const nome = (lingua || "Italiano").toLowerCase();
+  return `<button class="secondario cerca-lingua" ${dati} title="Cerca adesso la versione in ${esc(nome)}" ` +
+    `aria-label="${esc(etichetta || "Cerca adesso la versione in " + nome)}">${ICONE.lente}<span>${esc(testo || "In " + nome)}</span></button>`;
 }
 
 function htmlErrore(e) {
@@ -404,13 +413,17 @@ function etichettaFonte(x) {
 
 function htmlAutomatico(x, inCorso) {
   const nota = !inCorso && !x.preferita
-    ? `<span class="sottotitolo">Lo sostituisco da solo appena esce in ${esc(x.lingua_preferita.toLowerCase())}.</span>` : "";
+    ? `<span class="sottotitolo">Lo sostituisco da solo appena esce in ${esc(x.lingua_preferita.toLowerCase())}.</span>`
+    : inCorso && x.tipo === "serie" && !x.senza_lingua && x.lingua && !x.preferita && x.lingua !== "lingua sconosciuta"
+      ? `<span class="sottotitolo">Intanto cerco la versione in ${esc(x.lingua_preferita.toLowerCase())}: se la trovo, parte quella al posto di questa.</span>`
+      : "";
   const dati = `data-tipo="${esc(x.tipo)}" data-ids="${esc((x.ids || []).join(","))}"`;
   const azioni = inCorso
     ? (x.anticipabile ? `<button class="secondario" data-prima="${esc(x.hash)}">Scarica prima questa</button>` : "") +
       (x.ricercabile ? `<button class="secondario" data-riprova ${dati}>Cerca di nuovo</button>` : "") +
       (x.annullabile ? `<button class="secondario" data-tieni data-annulla-auto ${dati}>Annulla</button>` : "")
-    : "";
+    : (x.tipo === "serie" && x.serie_id && (x.ids || []).length
+      ? tastoItaliano(x.lingua_preferita, `data-italiano-serie="${x.serie_id}" data-ids-italiano="${esc(x.ids.join(","))}"`) : "");
   const altra = !x.senza_lingua && x.lingua && !x.preferita;
   return `<article class="download${altra ? " non-preferita" : ""}"><div class="descrizione">` +
     `<strong>${etichettaLingua(x)}${etichettaFonte(x)} ${esc(x.titolo)}</strong>` +
@@ -448,13 +461,38 @@ function htmlStatoFilm(d) {
 const COLORE_STATO = { problema: "problema", download: "attivo", importazione: "attivo", coda: "attesa",
   da_associare: "problema", cerco: "attesa", non_uscito: "attesa", attesa: "attesa", pronto: "pronto" };
 
+// priorità di una scheda: urgentissimo, urgente, medio (per tutti, se non la cambi), basso
+const PRIORITA = [
+  ["urgentissimo", "Urgentissimo", "Va a tutta velocità: tutto il resto scende al minimo finché non finisce."],
+  ["urgente", "Urgente", "Passa davanti ai medi e ai bassi, che rallentano finché non finisce."],
+  ["medio", "Medio", "Scarica insieme agli altri, come sempre."],
+  ["basso", "Basso", "Va al minimo finché c'è qualcosa di più importante da scaricare."],
+];
+
+function htmlBadgePriorita(g) {
+  if (!g.priorita || g.priorita === "medio" || !g.priorita_modificabile) return "";
+  const [, nome] = PRIORITA.find(([v]) => v === g.priorita) || [];
+  return nome ? `<span class="badge-priorita priorita-${esc(g.priorita)}"><i></i>${esc(nome)}</span>` : "";
+}
+
+function htmlPriorita(g) {
+  if (!g.priorita_modificabile) return "";
+  const scelta = PRIORITA.find(([v]) => v === g.priorita) || PRIORITA[2];
+  const chi = g.tipo === "serie" ? "tutte le puntate di questa serie, anche quelle che arriveranno" : "questo download";
+  return `<span class="titolo-priorita" id="titolo-priorita">Priorità per ${chi}</span>` +
+    `<div class="chip-vista scelta-priorita" role="radiogroup" aria-labelledby="titolo-priorita" data-gruppo="${esc(g.chiave)}">` +
+    PRIORITA.map(([v, nome]) => `<button type="button" class="chip priorita-${v}" role="radio" data-valore="${v}" ` +
+      `aria-checked="${v === scelta[0]}" tabindex="${v === scelta[0] ? 0 : -1}"><i></i>${nome}</button>`).join("") +
+    `</div><p class="spiega">${esc(scelta[2])}</p>`;
+}
+
 function htmlSchedaDownload(g) {
   const copertina = g.poster ? `<img src="${esc(g.poster)}" alt="" loading="lazy">` : htmlSenzaPoster(g.titolo, "");
   const barra = g.stato === "download" || g.stato === "importazione"
     ? htmlPellicola(g.percentuale, { viva: true }) : "";
   const quante = g.tipo === "serie" && g.quante > 1 ? `<span class="conta-puntate">${g.quante}</span>` : "";
   return `<button type="button" class="scheda-download colore-${COLORE_STATO[g.stato] || "attesa"}" data-gruppo="${esc(g.chiave)}" data-stato="${esc(g.stato)}">` +
-    `<span class="poster">${copertina}${quante}</span>` +
+    `<span class="poster">${copertina}${quante}${htmlBadgePriorita(g)}</span>` +
     `<span class="titolo">${esc(g.titolo)}</span>` +
     `<span class="stato-breve">${iconaAnimata(g.stato)}${esc(g.stato_testo)}</span>${barra}</button>`;
 }
@@ -530,7 +568,9 @@ function avviaPaginaDownload() {
       if (!dettaglio.open || dettaglio._vuoto) return;
       dettaglio._vuoto = true;
       const azioni = document.getElementById("dettaglio-azioni"), voci = document.getElementById("dettaglio-voci");
+      const priorita = document.getElementById("dettaglio-priorita");
       azioni.hidden = true; azioni._html = ""; voci._html = "";
+      priorita.hidden = true; priorita._html = ""; priorita.innerHTML = "";
       document.getElementById("dettaglio-stato").textContent = "Niente più da scaricare";
       voci.innerHTML = `<div class="dettaglio-vuoto">${iconaAnimata("pronto")}<p>Fatto: qui non resta niente in coda.</p>` +
         "<p class=\"sottotitolo\">Quello che è già in Jellyfin resta.</p></div>";
@@ -544,6 +584,31 @@ function avviaPaginaDownload() {
     if (g.velocita) pezzi.push(`${dimensione(g.velocita)}/s`);
     if (g.rimanente) pezzi.push(`mancano ${tempoRimanente(g.rimanente)}`);
     document.getElementById("dettaglio-stato").textContent = pezzi.join(" · ");
+    const priorita = document.getElementById("dettaglio-priorita");
+    const htmlPrio = htmlPriorita(g);
+    // si ridisegna solo se cambia la scheda o la priorità: mentre scorre l'indicatore non si tocca
+    if (priorita._html !== htmlPrio && !priorita.querySelector("[data-occupato]")) {
+      priorita._html = htmlPrio;
+      priorita.innerHTML = htmlPrio;
+      priorita.hidden = !htmlPrio;
+      const scelta = priorita.querySelector(".scelta-priorita");
+      sceltaScorrevole(scelta, async (livello) => {
+        const spiega = priorita.querySelector(".spiega");
+        const chiave = scelta.dataset.gruppo;
+        const attuale = gruppi.find((x) => x.chiave === chiave) || g;
+        spiega.textContent = (PRIORITA.find(([v]) => v === livello) || [])[2] || "";
+        try {
+          avviso((await inviaJSON("/api/download/priorita", { gruppo: chiave, livello })).messaggio);
+        } catch (e) {
+          spiega.textContent = (PRIORITA.find(([v]) => v === attuale.priorita) || PRIORITA[2])[2];
+          avviso(e.errore + " " + (e.cosa_fare || ""), true);
+          throw e;
+        }
+        attuale.priorita = livello;
+        priorita._html = htmlPriorita(attuale);  // è già così sullo schermo: niente da ridisegnare
+        aggiorna();
+      });
+    }
     const azioni = document.getElementById("dettaglio-azioni");
     const htmlAzioni = htmlAzioniGruppo(g);
     if (azioni._html !== htmlAzioni) {
@@ -653,6 +718,17 @@ function avviaPaginaDownload() {
       b.disabled = true;
       try { avviso((await inviaJSON("/api/download/prima", { hash: b.dataset.prima })).messaggio); aggiorna(); }
       catch (e) { avviso(e.errore + " " + (e.cosa_fare || ""), true); b.disabled = false; }
+      return;
+    }
+    if (b.dataset.italianoSerie) {
+      b.disabled = true;
+      const testo = b.lastChild.textContent;
+      b.lastChild.textContent = "Cerco…";
+      try {
+        const ids = b.dataset.idsItaliano.split(",").filter(Boolean).map(Number);
+        avviso((await inviaJSON(`/api/serie/${b.dataset.italianoSerie}/italiano`, { puntate: ids }, ATTESA_RICERCA)).messaggio);
+        aggiorna();
+      } catch (e) { avviso(e.errore + " " + (e.cosa_fare || ""), true); b.disabled = false; b.lastChild.textContent = testo; }
       return;
     }
     if (b.dataset.tipo) { await azioneAutomatico(b, aggiorna); return; }
@@ -1776,17 +1852,9 @@ function avviaSpazio() {
         html += "<h3>Download abbandonati, tolti sempre</h3><ul class=\"risultati\">" +
           d.abbandonati.map((a) => voce(a.nome, a.dimensione, `fermo da ${a.giorni} giorni, non lo usa nessun download`)).join("") + "</ul>";
       }
-      if (d.pulizia_visti) {
-        html += `<h3>Già visti da più di ${d.giorni} giorni, tolti solo se serve spazio, dal più vecchio</h3>`;
-        html += d.visti.length
-          ? "<ul class=\"risultati\">" + d.visti.map((v) => voce(v.serie ? `${v.serie} – ${v.nome}` : v.nome, v.dimensione,
-              `visto ${v.giorni} giorni fa`)).join("") + "</ul>"
-          : "<p class=\"sottotitolo\">Nessun film o episodio visto da abbastanza tempo</p>";
-      } else {
-        html += '<div class="nota"><p>La pulizia dei film e degli episodi già visti è spenta. Puoi attivarla con ' +
-          '<code>mediabox impostazioni</code>: tocca solo quello che è già stato visto da tempo, mai i preferiti.</p></div>';
-      }
-      if (!d.abbandonati.length && !(d.pulizia_visti && d.visti.length)) {
+      html += '<div class="nota"><p>Film ed episodi, anche già visti, non si cancellano mai da soli: ' +
+        'li elimini tu quando vuoi da <em>Cosa c\'è sul disco</em>, qui sotto.</p></div>';
+      if (!d.abbandonati.length) {
         html = `<p class="stato" style="color:var(--verde)">${iconaAnimata("pronto")}Niente da togliere, tutto in ordine</p>` + html;
       }
       anteprima.innerHTML = html;
@@ -1800,8 +1868,7 @@ function avviaSpazio() {
     } catch (e) { anteprima.innerHTML = htmlErrore(e); registro.innerHTML = ""; }
   }
 
-  // "Libera" si conferma tenendo premuto: toglie i download abbandonati e, se serve spazio e la
-  // pulizia dei visti è attiva, i film ed episodi visti da tempo
+  // "Libera" si conferma tenendo premuto: toglie i download abbandonati (mai film o episodi)
   tieniPremuto(bottone, async () => {
     bottone.disabled = true;
     try { await conAvviso(chiama("/api/pulizia", { method: "POST" }), "Faccio pulizia"); } catch (e) { /* già detto */ }
@@ -1939,16 +2006,29 @@ function htmlPuntate(stagioni) {
       if (p.stato === "libera") bottone = `<button class="secondario" data-puntata="${p.id}" aria-label="Scarica la puntata ${p.numero}">${ICONE.scarica}</button>${daQui}`;
       else if (p.stato === "non_uscita") bottone = daQui;
       else if (["download", "cerco", "in_arrivo", "problema"].includes(p.stato)) bottone = `<button class="secondario" data-tieni data-annulla-puntata="${p.id}">Annulla</button>`;
+      else if (p.stato === "pronta" && p.lingua && !p.preferita) {
+        bottone = tastoItaliano(p.lingua_preferita, `data-italiano="${p.id}"`,
+          `Cerca adesso la puntata ${p.numero} in ${(p.lingua_preferita || "italiano").toLowerCase()}`);
+      }
       let stato = p.stato === "download" ? `In download ${Math.round(p.percentuale)}%` : STATI_PUNTATA[p.stato];
       if (p.stato === "problema" && p.messaggio) stato = p.messaggio;
       if (p.fonte) stato = `${stato} · ${p.fonte}`;
+      const lingua = p.stato === "pronta" && p.lingua && !p.preferita
+        ? ` <span class="lingua altra">${esc(p.lingua)}</span>` : "";
       return `<div class="puntata"><div class="descrizione"><span><strong>${p.numero}.</strong> ${esc(p.titolo || "Puntata " + p.numero)}</span>` +
-        `<span class="stato-puntata">${iconaAnimata(ICONA_PUNTATA[p.stato] || "")}${esc(stato || "")}${p.data ? (stato ? " · " : "") + esc(p.data) : ""}</span></div>` +
+        `<span class="stato-puntata">${iconaAnimata(ICONA_PUNTATA[p.stato] || "")}${esc(stato || "")}${p.data ? (stato ? " · " : "") + esc(p.data) : ""}${lingua}</span></div>` +
         `<div class="azioni-puntata">${bottone}</div></div>`;
     }).join("");
-    const azione = seguite
+    let azione = seguite
       ? `<button class="secondario" data-tieni data-annulla-stagione="${st.numero}">Annulla stagione</button>`
       : (pronte < st.puntate.length ? `<button class="secondario" data-stagione="${st.numero}">${ICONE.scarica}Stagione</button>` : "");
+    const altre = st.puntate.filter((p) => p.stato === "pronta" && p.lingua && !p.preferita);
+    if (altre.length > 1) {
+      const nome = (altre[0].lingua_preferita || "italiano").toLowerCase();
+      azione += tastoItaliano(altre[0].lingua_preferita, `data-italiano-stagione="${st.numero}"`,
+        `Cerca adesso in ${nome} le ${altre.length} puntate della stagione ${st.numero} in un'altra lingua`, `${altre.length} in ${nome}`);
+    }
+    if (azione) azione = `<span class="azioni-stagione">${azione}</span>`;
     return `<details class="stagione"${stagioni.length === 1 ? " open" : ""}><summary><span>Stagione ${st.numero} ` +
       `<span class="sottotitolo">${pronte}/${st.puntate.length} in Jellyfin</span></span>${azione}</summary>${righe}</details>`;
   }).join("");
@@ -2037,9 +2117,9 @@ function dialogoSerie() {
   document.getElementById("serie-x").addEventListener("click", () => d.close());
 
   // gli "Annulla" si confermano tenendo premuto: smetto di cercarle e fermo i download (quelle in Jellyfin restano)
-  async function invia(percorso, corpo) {
+  async function invia(percorso, corpo, attesa) {
     try {
-      const r = await inviaJSON(`/api/serie/${d.dataset.serieId}/${percorso}`, corpo);
+      const r = await inviaJSON(`/api/serie/${d.dataset.serieId}/${percorso}`, corpo, attesa);
       esito.className = "messaggio-serie ok";
       esito.textContent = r.messaggio;
       await aggiornaPuntate(d);
@@ -2062,6 +2142,12 @@ function dialogoSerie() {
     else if (b.dataset.annullaPuntata) invia("annulla", { puntate: [Number(b.dataset.annullaPuntata)] });
     else if (b.dataset.stagione) invia("scarica", { stagione: Number(b.dataset.stagione) });
     else if (b.dataset.annullaStagione) invia("annulla", { stagione: Number(b.dataset.annullaStagione) });
+    else if (b.dataset.italiano || b.dataset.italianoStagione) {
+      esito.className = "messaggio-serie";
+      esito.innerHTML = `${iconaAnimata("cerco")}Cerco la versione nella tua lingua sugli indexer…`;
+      invia("italiano", b.dataset.italiano ? { puntate: [Number(b.dataset.italiano)] }
+        : { stagione: Number(b.dataset.italianoStagione) }, ATTESA_RICERCA);
+    }
   };
   box.addEventListener("click", (ev) => {
     const b = ev.target.closest("button");

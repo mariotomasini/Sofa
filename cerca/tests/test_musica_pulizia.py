@@ -1,12 +1,11 @@
 """Test dei suggerimenti musicali, del controllo del disco e della pulizia."""
 
-import datetime as dt
 import os
 import time
 from pathlib import Path
 
 from app.musica import interpreta_tendenze, normalizza, unisci_simili
-from app.pulizia import leggi_data, percorso_radarr, protetto, scegli_visti, trova_abbandonati, unisci_dati_utente
+from app.pulizia import Pulizia, protetto, trova_abbandonati
 from app.stato import messaggio_disco
 
 # --- musica ---------------------------------------------------------------------------
@@ -85,34 +84,44 @@ def test_protetto():
     assert not protetto(Path("/data/downloads/cerca/B"), in_uso)
 
 
-def test_leggi_data_jellyfin():
-    d = leggi_data("2026-10-01T20:15:00.1234567Z")
-    assert d == dt.datetime(2026, 10, 1, 20, 15, 0, 123456, tzinfo=dt.UTC)
-    assert leggi_data(None) is None and leggi_data("boh") is None
+def test_la_pulizia_non_tocca_mai_film_ed_episodi(tmp_path):
+    """Si tolgono da soli solo i download abbandonati: la libreria, anche già vista, resta."""
+    import asyncio
+    from types import SimpleNamespace
 
+    download = tmp_path / "downloads"
+    (download / "cerca").mkdir(parents=True)
+    abbandonato = download / "cerca" / "vecchio.mkv"
+    abbandonato.write_bytes(b"x" * 10)
+    vecchio = time.time() - 30 * 86400
+    os.utime(abbandonato, (vecchio, vecchio))
+    film = tmp_path / "film" / "Visto (2000)" / "visto.mkv"
+    film.parent.mkdir(parents=True)
+    film.write_bytes(b"x" * 10)
+    os.utime(film, (vecchio, vecchio))
 
-def test_scegli_visti_rispetta_preferiti_meta_e_tempo():
-    elementi: dict = {}
-    voci = [
-        # (id, utente, dati)
-        ("vecchio", {"Played": True, "LastPlayedDate": "2026-08-01T10:00:00Z"}),
-        ("recente", {"Played": True, "LastPlayedDate": "2026-11-15T10:00:00Z"}),
-        ("preferito", {"Played": True, "IsFavorite": True, "LastPlayedDate": "2026-07-01T10:00:00Z"}),
-        ("mai_visto", {"Played": False}),
-        ("piu_vecchio", {"Played": True, "LastPlayedDate": "2026-06-01T10:00:00Z"}),
-    ]
-    for ident, dati in voci:
-        unisci_dati_utente(elementi, {"Id": ident, "Type": "Movie", "Name": ident, "Path": f"/data/film/{ident}.mkv",
-                                      "ProviderIds": {"Tmdb": "1"}, "UserData": dati})
-    # un secondo utente sta guardando "vecchio" a metà: non si tocca
-    unisci_dati_utente(elementi, {"Id": "vecchio", "Type": "Movie", "UserData": {"PlaybackPositionTicks": 5}})
-    adesso = dt.datetime(2026, 11, 19, tzinfo=dt.UTC)
-    scelti = scegli_visti(elementi, adesso, giorni=30)
-    assert [s["id"] for s in scelti] == ["piu_vecchio"]
+    class Qbit:
+        async def tutti(self):
+            return []
 
+    class Archivio:
+        registro: list = []
 
-def test_percorso_radarr():
-    assert percorso_radarr("/data/film/X (2000)/x.mkv") == "/data/media/film/X (2000)/x.mkv"
+        def elenco_download(self, _n):
+            return []
+
+        def registra_pulizia(self, cosa, dimensione, motivo):
+            self.registro.append(cosa)
+
+    class Avvisi:
+        async def notifica(self, *_a):
+            pass
+
+    config = SimpleNamespace(cartella_download=download, indirizzo_pubblico="", root_path="")
+    esito = asyncio.run(Pulizia(config, Archivio(), Qbit(), Avvisi()).libera("prova"))
+    assert esito["tolti"] == 1
+    assert not abbandonato.exists()
+    assert film.exists()
 
 
 # --- disco lento (Windows) --------------------------------------------------------------

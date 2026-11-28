@@ -2,7 +2,7 @@
 {% block titolo %}Spazio{% endblock %}
 {% block contenuto %}
 <h1 class="titolo-pagina"><span class="rivela"><span>Spazio sul disco</span></span></h1>
-<p class="sottotitolo">Quando lo spazio libero scende sotto il {{ disco.get('soglia', 10) | int }}% mediabox fa pulizia da solo{% if ntfy %} e ti avvisa sul telefono{% endif %}</p>
+<p class="sottotitolo">Quando lo spazio libero scende sotto il {{ disco.get('soglia', 10) | int }}% mediabox toglie da solo i download abbandonati{% if ntfy %} e ti avvisa sul telefono{% endif %}</p>
 {% if disco.disponibile %}
 <section class="blocco disco" aria-label="Spazio sul disco dei film"
          data-usato="{{ (100 - disco.libero_percento) | round(1) }}" data-soglia="{{ disco.soglia }}" data-libero="{{ disco.libero }}">
@@ -14,7 +14,7 @@
     </p>
     <p class="legenda-disco">
       <span><i style="background:var(--lampada)"></i>Usato</span>
-      <span><i style="background:rgb(236 106 110 / .4)"></i>Sotto il {{ disco.soglia | int }}% libero: pulizia automatica</span>
+      <span><i style="background:rgb(236 106 110 / .4)"></i>Sotto il {{ disco.soglia | int }}% libero: si tolgono i download abbandonati</span>
     </p>
   </div>
 </section>

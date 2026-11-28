@@ -94,10 +94,8 @@ def test_dopo_si_spegne_senza_avvisi(recwarn):
 
 
 def test_valori_scritti_male_nel_env(monkeypatch):
-    monkeypatch.setenv("PULIZIA_GIORNI", "trenta")
     monkeypatch.setenv("SOGLIA_DISCO_LIBERO", "dieci")
-    c = Config()
-    assert c.pulizia_giorni == 30 and c.soglia_disco == 10.0
+    assert Config().soglia_disco == 10.0
     monkeypatch.setenv("SOGLIA_DISCO_LIBERO", "7,5")
     assert Config().soglia_disco == 7.5
 

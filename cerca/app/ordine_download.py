@@ -13,6 +13,9 @@ davanti a tutti, nell'ordine in cui sono stati scelti (l'ultimo scelto per primo
 
 La musica (un brano o un album, pochi MB) parte subito dopo quelli scelti: non deve
 aspettare decine di puntate già in coda.
+
+Sopra a tutto conta la priorità (priorita_download.py): i più urgenti vanno prima, e dentro
+ogni priorità vale l'ordine qui sopra.
 """
 
 from __future__ import annotations
@@ -54,8 +57,9 @@ def in_coda(torrent: list[dict]) -> list[dict]:
     return sorted((t for t in torrent if (t.get("priority") or 0) > 0), key=lambda t: t["priority"])
 
 
-def ordine_voluto(torrent: list[dict], primi: list[str]) -> list[str]:
-    """Gli hash nell'ordine voluto: prima quelli scelti, poi la coda con le puntate in fila."""
+def ordine_voluto(torrent: list[dict], primi: list[str], livello=None) -> list[str]:
+    """Gli hash nell'ordine voluto: prima i più urgenti; a pari priorità quelli scelti, poi la
+    coda con le puntate in fila. `livello(hash)` dà la priorità (più alto = più urgente)."""
     coda = in_coda(torrent)
     numeri = {t["hash"]: numero(t.get("name") or "") for t in coda}
     puntate = [t for t in coda if numeri[t["hash"]]]
@@ -68,7 +72,11 @@ def ordine_voluto(torrent: list[dict], primi: list[str]) -> list[str]:
     ordine = [next(in_fila)["hash"] if numeri[t["hash"]] else t["hash"] for t in coda]
     scelti = [h for h in primi if h in numeri]
     subito = [t["hash"] for t in coda if t.get("category") in CATEGORIE_SUBITO and t["hash"] not in scelti]
-    return scelti + subito + [h for h in ordine if h not in scelti and h not in subito]
+    voluto = scelti + subito + [h for h in ordine if h not in scelti and h not in subito]
+    if livello is None:
+        return voluto
+    livelli = {h: livello(h) for h in voluto}
+    return sorted(voluto, key=lambda h: -livelli[h])  # sorted è stabile: dentro ogni priorità resta l'ordine
 
 
 def posizioni(torrent: list[dict]) -> dict[str, int]:
@@ -77,9 +85,10 @@ def posizioni(torrent: list[dict]) -> dict[str, int]:
 
 
 class OrdineDownload:
-    def __init__(self, archivio, qbit) -> None:
+    def __init__(self, archivio, qbit, priorita=None) -> None:
         self.archivio = archivio
         self.qbit = qbit
+        self.priorita = priorita
 
     def primi(self) -> list[str]:
         try:
@@ -97,7 +106,7 @@ class OrdineDownload:
         presenti = {t["hash"] for t in in_coda(torrent)}
         if (ancora := [h for h in primi if h in presenti]) != primi:
             await asyncio.to_thread(self._salva_primi, ancora)  # quelli finiti non servono più
-        voluto = ordine_voluto(torrent, ancora)
+        voluto = ordine_voluto(torrent, ancora, self.priorita.livello_hash if self.priorita else None)
         if voluto == [t["hash"] for t in in_coda(torrent)]:
             return False
         for h in voluto:  # in fondo uno alla volta: alla fine la coda è nell'ordine voluto
