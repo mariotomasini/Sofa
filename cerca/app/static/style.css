@@ -1034,6 +1034,19 @@ button.pericolo { color: var(--rosso); }
 /* Importare le playlist */
 .istruzioni-import ol { margin: 8px 0; padding-left: 20px; display: grid; gap: 6px; }
 #form-importa, .istruzioni-import, #importazioni { margin-top: 16px; }
+#form-link { margin-top: 16px; }
+.campo-link { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+.campo-link input { flex: 1; min-width: 0; height: 46px; }
+.campo-link button { flex: none; }
+details.istruzioni-import > summary { cursor: pointer; list-style: none; }
+details.istruzioni-import > summary::-webkit-details-marker { display: none; }
+details.istruzioni-import > summary h2 { display: inline; font-size: 1rem; color: var(--testo-2); margin: 0; }
+details.istruzioni-import > summary h2::after { content: " ▾"; color: var(--tenue); }
+details.istruzioni-import[open] > summary h2::after { content: " ▴"; }
+details.istruzioni-import h3 { margin: 16px 0 4px; }
+@media (max-width: 560px) {
+  .campo-link { flex-direction: column; align-items: stretch; }
+}
 .importazione { padding: 14px 0; border-top: 1px solid var(--linea); display: grid; gap: 8px; }
 .importazione:first-child { border-top: 0; }
 .importazione .riga-titolo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; overflow-wrap: anywhere; }

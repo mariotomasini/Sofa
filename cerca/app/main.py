@@ -518,6 +518,20 @@ async def api_nuova_importazione(request: Request, file: list[UploadFile] = File
                          "gli altri li scarico pochi alla volta.", "importazioni": creati}
 
 
+class RichiestaLinkPlaylist(BaseModel):
+    link: str = Field(max_length=500)
+
+
+@app.post("/api/musica/importazioni/link")
+async def api_importa_link(request: Request, dati: RichiestaLinkPlaylist):
+    """Una playlist di Apple Music dal link di condivisione: niente file da esportare."""
+    c = await servizi(request).importa_musica.nuova_da_link(utente_di(request), dati.link)
+    oltre = (f" Apple Music ne mostra {c['mostrati']} su {c['su_apple']}: per gli altri usa il file CSV."
+             if c["mostrati"] < c["su_apple"] else "")
+    return {"messaggio": f"Importo \"{c['nome']}\": {c['totale']} brani. Quelli che hai già vanno subito "
+                         f"nella playlist, gli altri li scarico pochi alla volta.{oltre}", "importazioni": [c]}
+
+
 @app.post("/api/musica/importazioni/{id_lavoro}/riprova")
 async def api_riprova_importazione(request: Request, id_lavoro: str):
     quanti = servizi(request).importa_musica.riprova(id_lavoro, utente_di(request))

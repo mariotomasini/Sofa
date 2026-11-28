@@ -299,6 +299,22 @@ function avviaImportaMusica() {
     } catch (e) { avviso(e.errore + " " + (e.cosa_fare || ""), true); }
     bottone.disabled = false;
   });
+  const formLink = document.getElementById("form-link");
+  formLink.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const bottone = formLink.querySelector("button[type=submit]");
+    const testo = bottone.textContent;
+    bottone.disabled = true;
+    bottone.textContent = "Leggo la playlist…";
+    try {
+      const r = await inviaJSON("/api/musica/importazioni/link", { link: formLink.elements.link.value.trim() });
+      avviso(r.messaggio);
+      formLink.reset();
+      aggiorna();
+    } catch (e) { avviso(e.errore + " " + (e.cosa_fare || ""), true); }
+    bottone.disabled = false;
+    bottone.textContent = testo;
+  });
   elenco.addEventListener("click", async (ev) => {
     const b = ev.target.closest("button");
     const riga = b && b.closest(".importazione");
