@@ -358,7 +358,9 @@ Nella pagina **Musica** trovi anche **Le tue playlist**, quelle importate e le s
 
 #### Portare qui le playlist di Apple Music (o Spotify)
 
-In Cerca, pagina **Musica → Importa la tua musica** (`/musica/importa`):
+In Cerca, pagina **Musica → Importa la tua musica** (`/musica/importa`).
+
+**Il modo più semplice è il link**: in Apple Music apri la playlist, tocca ··· → **Condividi** → **Copia link**, e incollalo nella pagina. Cerca legge i brani dalla pagina pubblica della playlist (anche con centinaia di brani), senza esportare niente e senza limiti. Va bene anche per **Brani preferiti**, che diventano i tuoi preferiti in Navidrome. La playlist deve essere condivisa; se non lo è, o se vuoi portare tante playlist insieme (anche da Spotify), usa il file CSV:
 
 1. dal browser esporta le playlist in **CSV** con **TuneMyMusic** o **Soundiiz** (dall'iPhone Apple non lo permette): origine *Apple Music*, destinazione *File → CSV*. Per i preferiti esporta la playlist **Brani preferiti**;
 2. carica i file nella pagina. Le playlist vanno all'utente con cui sei entrato in Cerca: ognuno di casa importa le sue;

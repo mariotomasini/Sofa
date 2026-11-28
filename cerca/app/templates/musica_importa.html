@@ -13,8 +13,23 @@
 </div>
 {%- endif %}
 
-<div class="blocco istruzioni-import">
-  <h2>1. Esporta le playlist da Apple Music</h2>
+<form id="form-link" class="blocco">
+  <h2>Il modo più semplice: il link</h2>
+  <p>In Apple Music apri la playlist, tocca <strong>···</strong> → <strong>Condividi</strong> → <strong>Copia link</strong>, e incollalo qui.
+    Va bene anche per <strong>Brani preferiti</strong>: qui diventano i tuoi preferiti.
+    Le playlist vanno a <strong>{{ utente.nome if utente else "admin" }}</strong>.</p>
+  <div class="campo-link">
+    <label for="link-apple" class="nascosto">Link della playlist di Apple Music</label>
+    <input id="link-apple" name="link" type="url" inputmode="url" autocomplete="off" required
+           placeholder="https://music.apple.com/it/playlist/…">
+    <button type="submit" class="grande"{% if not navidrome %} disabled{% endif %}>Importa</button>
+  </div>
+</form>
+
+<details class="blocco istruzioni-import">
+  <summary><h2>Oppure con un file CSV</h2></summary>
+  <p class="sottotitolo">Serve se la playlist non è condivisibile, o per portare tante playlist insieme (anche da Spotify o YouTube Music).</p>
+  <h3>1. Esporta le playlist</h3>
   <p>Dall'iPhone Apple non lo permette: usa <strong>TuneMyMusic</strong> (tunemymusic.com) o <strong>Soundiiz</strong> (soundiiz.com), dal browser.</p>
   <ol>
     <li>Come origine scegli <strong>Apple Music</strong> e accedi con il tuo account.</li>
@@ -22,21 +37,21 @@
     <li>Come destinazione scegli <strong>File</strong> → <strong>CSV</strong> e scarica il file.</li>
   </ol>
   <p class="sottotitolo">Il piano gratuito di questi siti ha un limite di brani per volta: se ne hai tanti, esporta poche playlist alla volta.</p>
-</div>
 
-<form id="form-importa" class="blocco" enctype="multipart/form-data">
-  <h2>2. Carica i file qui</h2>
+<form id="form-importa" enctype="multipart/form-data">
+  <h3>2. Carica i file qui</h3>
   <p>Le playlist vanno a <strong>{{ utente.nome if utente else "admin" }}</strong>. Ognuno di casa le importa entrando in Cerca con il suo utente.</p>
   <div class="campo-file">
     <input id="file-csv" name="file" type="file" accept=".csv,text/csv" multiple>
     <label for="file-csv" class="bottone secondario">Scegli i file CSV</label>
     <span id="nomi-csv" class="sottotitolo">Nessun file scelto</span>
   </div>
-  <button type="submit" class="grande"{% if not navidrome %} disabled{% endif %}>Importa</button>
+  <button type="submit" class="grande"{% if not navidrome %} disabled{% endif %}>Importa i file</button>
 </form>
+</details>
 
 <section class="blocco">
-  <h2>3. A che punto è</h2>
+  <h2>A che punto è</h2>
   <p class="sottotitolo">I brani che hai già vanno subito nella playlist; gli altri li scarico pochi alla volta (con tante playlist ci vogliono ore). A fine lavoro ti avviso sul telefono.</p>
   <div id="importazioni" aria-live="polite"><p class="caricamento">Carico</p></div>
 </section>

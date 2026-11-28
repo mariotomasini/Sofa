@@ -1,7 +1,8 @@
 """Portare in casa le playlist di Apple Music (o di altri servizi).
 
-1. Si esportano le playlist in CSV con TuneMyMusic o Soundiiz (Apple non lo permette
-   dall'iPhone) e si caricano nella pagina Musica → Importa.
+1. Si incolla il link di condivisione della playlist (Apple Music: ··· → Condividi → Copia
+   link), oppure si esportano le playlist in CSV con TuneMyMusic o Soundiiz e si caricano
+   nella pagina Musica → Importa.
 2. Per ogni brano: se è già nella musica di casa (Navidrome) va bene così; se no si cerca
    su Deezer e si scarica come con il tasto Scarica, pochi alla volta.
 3. Man mano che i brani sono pronti si mettono nella playlist con lo stesso nome, con
@@ -17,9 +18,11 @@ import io
 import json
 import logging
 import re
+import secrets
 import time
 from pathlib import Path
 
+from .apple_music import leggi_playlist
 from .archive import normalizza
 from .download import FONTE_IMPORTAZIONE
 from .navidrome import Navidrome, credenziali
@@ -170,8 +173,27 @@ class ImportaMusica:
             raise ErroreServizio(f"Sono più di {MAX_BRANI} brani.", "Carica le playlist poche alla volta.")
         return [self.nuova_da_brani(utente, nome_pl, brani, indice=i) for i, (nome_pl, brani) in enumerate(playlist.items())]
 
+    async def nuova_da_link(self, utente: dict | None, link: str) -> dict:
+        """Una playlist di Apple Music dal suo link di condivisione (senza esportare niente)."""
+        if not self.attivo:
+            raise ErroreServizio("Navidrome è spento.",
+                                 "Accendilo dalle impostazioni (Musica nelle app per telefono): le playlist vanno lì.")
+        pagina = await leggi_playlist(self.client, link)
+        chi = str((utente or {}).get("id") or "admin")
+        for lavoro in self._lavori():
+            if lavoro.get("apple") == pagina["id"] and lavoro["utente"].get("id") == chi \
+                    and not riassunto(lavoro)["finito"]:
+                raise ErroreServizio(f"Sto già importando \"{lavoro['nome']}\".", "La trovi qui sotto, a che punto è.")
+        if len(pagina["brani"]) > MAX_BRANI:
+            raise ErroreServizio(f"Sono più di {MAX_BRANI} brani.", "Importa una playlist più piccola.")
+        brani = [{**b, "artista": re.split(r"\s*(?:,|&| feat\.? | ft\.? | x )\s*", b["artista"])[0] or b["artista"]}
+                 for b in pagina["brani"]]
+        risultato = self.nuova_da_brani(utente, pagina["nome"], brani, apple=pagina["id"])
+        risultato["mostrati"], risultato["su_apple"] = len(pagina["brani"]), pagina["totale"]
+        return risultato
+
     def nuova_da_brani(self, utente: dict | None, nome: str, brani: list[dict], origine: str = "importazione",
-                       indice: int = 0) -> dict:
+                       indice: int = 0, apple: str = "") -> dict:
         """Una playlist da portare in Navidrome. brani: [{"titolo", "artista", "album", "id_deezer"?}].
         origine "scoperte": la playlist automatica della settimana (cambia solo l'avviso)."""
         chi = {"id": str((utente or {}).get("id") or "admin"), "nome": (utente or {}).get("nome") or self.config.utente,
@@ -182,9 +204,12 @@ class ImportaMusica:
             if k not in visti:
                 visti.add(k)
                 unici.append({**b, "stato": "attesa"})
-        lavoro = {"id": f"{int(time.time() * 1000)}{indice}", "nome": nome,
+        # con un pezzo a caso: due importazioni nello stesso millisecondo non si sovrascrivono
+        lavoro = {"id": f"{int(time.time() * 1000)}{indice}{secrets.token_hex(3)}", "nome": nome,
                   "tipo": "playlist" if origine == "scoperte" else tipo_playlist(nome), "origine": origine,
                   "utente": chi, "creato": time.time(), "brani": unici, "id_playlist": "", "avvisato": False}
+        if apple:
+            lavoro["apple"] = apple  # per non importare due volte insieme la stessa playlist
         self._salva(lavoro)
         return riassunto(lavoro)
 
