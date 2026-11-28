@@ -167,3 +167,44 @@ def test_giro_veloce_non_cerca_le_mancanti(tmp_path, monkeypatch):
     download = FintoDownload()
     p = PuntateItaliane(Config(), a, FintaSerie(), FintoProwlarr(), download)
     assert asyncio.run(p.giro(solo_in_download=True)) == 0 and not download.avviati
+
+
+# --- ricerca forzata di puntate già scaricate ---------------------------------------------
+
+class SerieConFile:
+    attivo = True
+
+    def __init__(self):
+        self.cercate = []
+
+    async def _api(self, metodo, percorso, **kw):
+        if percorso == "episode":
+            return [{"id": 1, "seasonNumber": 5, "episodeNumber": 1, "hasFile": True},
+                    {"id": 3, "seasonNumber": 5, "episodeNumber": 2, "hasFile": True},
+                    {"id": 9, "seasonNumber": 5, "episodeNumber": 9, "hasFile": True}]
+        if percorso == "series/7":
+            return {"id": 7, "title": "The Sea Beyond", "alternateTitles": [], "images": []}
+        raise AssertionError(percorso)
+
+    async def scarica_puntate(self, ids):
+        self.cercate.append(ids)
+
+
+def test_forza_scarica_in_italiano_anche_se_gia_provato_e_il_resto_a_sonarr(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROWLARR_API_KEY", "k")
+    a = Archivio(tmp_path / "c.db")
+    a.stato_scrivi("puntate_italiane", json.dumps({"avviate": {}, "tentati": ["x"]}))  # già provato una volta
+    serie, download = SerieConFile(), FintoDownload()
+    p = PuntateItaliane(Config(), a, serie, FintoProwlarr(), download)
+    messaggio = asyncio.run(p.forza(7, [1, 3]))
+    assert len(download.avviati) == 1 and download.avviati[0]["serie"] == 7  # la 5×01 trovata in italiano
+    assert serie.cercate == [[3]]  # la 5×02 no: la cerca Sonarr
+    assert "1 puntate su 2" in messaggio
+
+
+def test_forza_niente_in_italiano(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROWLARR_API_KEY", "k")
+    serie, download = SerieConFile(), FintoDownload()
+    p = PuntateItaliane(Config(), Archivio(tmp_path / "c.db"), serie, FintoProwlarr(), download)
+    assert "non la trovo" in asyncio.run(p.forza(7, [9]))
+    assert not download.avviati and serie.cercate == [[9]]

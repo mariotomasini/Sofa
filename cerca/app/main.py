@@ -1413,8 +1413,21 @@ async def api_serie_apri(request: Request, dati: RichiestaSerie):
     return risposta
 
 
+def con_lingua(stagioni: list[dict], automatici) -> list[dict]:
+    """Alle puntate in Jellyfin la lingua del file: quelle non nella preferita si possono cercare di nuovo."""
+    for st in stagioni:
+        for p in st["puntate"]:
+            file = p.pop("_file", None)
+            if p["stato"] == "pronta" and file:
+                lingua = automatici._lingua(file)
+                p.update(lingua=lingua or "lingua sconosciuta", preferita=lingua == automatici.preferita,
+                         lingua_preferita=automatici.preferita)
+    return stagioni
+
+
 async def _puntate_e_anime(s, serie_id: int) -> dict:
     stagioni = con_download_cerca(await s.serie.puntate(serie_id), s.archivio.download_puntate(serie_id))
+    stagioni = con_lingua(stagioni, s.automatici)
     stato = s.anime.leggi(serie_id)
     return {"serie_id": serie_id, "stagioni": stagioni,
             "diretti": {"attivo": s.anime.attivo, "collegamenti": s.anime.collegamenti(serie_id), "da": stato["da"],
@@ -1436,6 +1449,28 @@ class SceltaPuntate(BaseModel):
 def _uscita(e: dict) -> bool:
     quando = e.get("airDateUtc") or ""
     return bool(quando) and quando[:19] <= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+
+
+class SceltaItaliano(BaseModel):
+    puntate: list[int] = Field(default_factory=list, max_length=200)
+    stagione: int | None = None
+
+
+@app.post("/api/serie/{serie_id}/italiano")
+async def api_serie_italiano(request: Request, serie_id: int, dati: SceltaItaliano):
+    """Riprova adesso a cercare nella lingua preferita puntate già scaricate (o una stagione intera)."""
+    s = servizi(request)
+    ids = list(dati.puntate)
+    if dati.stagione is not None:
+        stagioni = con_lingua(await s.serie.puntate(serie_id), s.automatici)
+        ids += [p["id"] for st in stagioni if st["numero"] == dati.stagione for p in st["puntate"]
+                if p["stato"] == "pronta" and not p.get("preferita")]
+    if not ids:
+        raise ErroreServizio("Qui non c'è niente da cercare in un'altra lingua.",
+                             "Le puntate di questa stagione sono già nella lingua che preferisci.")
+    messaggio = await s.puntate_italiane.forza(serie_id, ids)
+    s.automatici._attesa = None  # la pagina Download si aggiorna subito
+    return {"messaggio": messaggio}
 
 
 @app.post("/api/serie/{serie_id}/scarica")

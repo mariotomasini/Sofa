@@ -65,12 +65,21 @@ async function chiama(percorso, opzioni = {}) {
   return dati;
 }
 
-function inviaJSON(percorso, corpo) {
+function inviaJSON(percorso, corpo, attesa) {
   return chiama(percorso, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corpo),
+    attesa,
   });
+}
+
+// "Cerca in italiano" su puntate già scaricate: la ricerca sugli indexer può metterci un po'
+const ATTESA_RICERCA = 120000;
+function tastoItaliano(lingua, dati, etichetta = "", testo = "") {
+  const nome = (lingua || "Italiano").toLowerCase();
+  return `<button class="secondario cerca-lingua" ${dati} title="Cerca adesso la versione in ${esc(nome)}" ` +
+    `aria-label="${esc(etichetta || "Cerca adesso la versione in " + nome)}">${ICONE.lente}<span>${esc(testo || "In " + nome)}</span></button>`;
 }
 
 function htmlErrore(e) {
@@ -413,7 +422,8 @@ function htmlAutomatico(x, inCorso) {
     ? (x.anticipabile ? `<button class="secondario" data-prima="${esc(x.hash)}">Scarica prima questa</button>` : "") +
       (x.ricercabile ? `<button class="secondario" data-riprova ${dati}>Cerca di nuovo</button>` : "") +
       (x.annullabile ? `<button class="secondario" data-tieni data-annulla-auto ${dati}>Annulla</button>` : "")
-    : "";
+    : (x.tipo === "serie" && x.serie_id && (x.ids || []).length
+      ? tastoItaliano(x.lingua_preferita, `data-italiano-serie="${x.serie_id}" data-ids-italiano="${esc(x.ids.join(","))}"`) : "");
   const altra = !x.senza_lingua && x.lingua && !x.preferita;
   return `<article class="download${altra ? " non-preferita" : ""}"><div class="descrizione">` +
     `<strong>${etichettaLingua(x)}${etichettaFonte(x)} ${esc(x.titolo)}</strong>` +
@@ -708,6 +718,17 @@ function avviaPaginaDownload() {
       b.disabled = true;
       try { avviso((await inviaJSON("/api/download/prima", { hash: b.dataset.prima })).messaggio); aggiorna(); }
       catch (e) { avviso(e.errore + " " + (e.cosa_fare || ""), true); b.disabled = false; }
+      return;
+    }
+    if (b.dataset.italianoSerie) {
+      b.disabled = true;
+      const testo = b.lastChild.textContent;
+      b.lastChild.textContent = "Cerco…";
+      try {
+        const ids = b.dataset.idsItaliano.split(",").filter(Boolean).map(Number);
+        avviso((await inviaJSON(`/api/serie/${b.dataset.italianoSerie}/italiano`, { puntate: ids }, ATTESA_RICERCA)).messaggio);
+        aggiorna();
+      } catch (e) { avviso(e.errore + " " + (e.cosa_fare || ""), true); b.disabled = false; b.lastChild.textContent = testo; }
       return;
     }
     if (b.dataset.tipo) { await azioneAutomatico(b, aggiorna); return; }
@@ -1985,16 +2006,29 @@ function htmlPuntate(stagioni) {
       if (p.stato === "libera") bottone = `<button class="secondario" data-puntata="${p.id}" aria-label="Scarica la puntata ${p.numero}">${ICONE.scarica}</button>${daQui}`;
       else if (p.stato === "non_uscita") bottone = daQui;
       else if (["download", "cerco", "in_arrivo", "problema"].includes(p.stato)) bottone = `<button class="secondario" data-tieni data-annulla-puntata="${p.id}">Annulla</button>`;
+      else if (p.stato === "pronta" && p.lingua && !p.preferita) {
+        bottone = tastoItaliano(p.lingua_preferita, `data-italiano="${p.id}"`,
+          `Cerca adesso la puntata ${p.numero} in ${(p.lingua_preferita || "italiano").toLowerCase()}`);
+      }
       let stato = p.stato === "download" ? `In download ${Math.round(p.percentuale)}%` : STATI_PUNTATA[p.stato];
       if (p.stato === "problema" && p.messaggio) stato = p.messaggio;
       if (p.fonte) stato = `${stato} · ${p.fonte}`;
+      const lingua = p.stato === "pronta" && p.lingua && !p.preferita
+        ? ` <span class="lingua altra">${esc(p.lingua)}</span>` : "";
       return `<div class="puntata"><div class="descrizione"><span><strong>${p.numero}.</strong> ${esc(p.titolo || "Puntata " + p.numero)}</span>` +
-        `<span class="stato-puntata">${iconaAnimata(ICONA_PUNTATA[p.stato] || "")}${esc(stato || "")}${p.data ? (stato ? " · " : "") + esc(p.data) : ""}</span></div>` +
+        `<span class="stato-puntata">${iconaAnimata(ICONA_PUNTATA[p.stato] || "")}${esc(stato || "")}${p.data ? (stato ? " · " : "") + esc(p.data) : ""}${lingua}</span></div>` +
         `<div class="azioni-puntata">${bottone}</div></div>`;
     }).join("");
-    const azione = seguite
+    let azione = seguite
       ? `<button class="secondario" data-tieni data-annulla-stagione="${st.numero}">Annulla stagione</button>`
       : (pronte < st.puntate.length ? `<button class="secondario" data-stagione="${st.numero}">${ICONE.scarica}Stagione</button>` : "");
+    const altre = st.puntate.filter((p) => p.stato === "pronta" && p.lingua && !p.preferita);
+    if (altre.length > 1) {
+      const nome = (altre[0].lingua_preferita || "italiano").toLowerCase();
+      azione += tastoItaliano(altre[0].lingua_preferita, `data-italiano-stagione="${st.numero}"`,
+        `Cerca adesso in ${nome} le ${altre.length} puntate della stagione ${st.numero} in un'altra lingua`, `${altre.length} in ${nome}`);
+    }
+    if (azione) azione = `<span class="azioni-stagione">${azione}</span>`;
     return `<details class="stagione"${stagioni.length === 1 ? " open" : ""}><summary><span>Stagione ${st.numero} ` +
       `<span class="sottotitolo">${pronte}/${st.puntate.length} in Jellyfin</span></span>${azione}</summary>${righe}</details>`;
   }).join("");
@@ -2083,9 +2117,9 @@ function dialogoSerie() {
   document.getElementById("serie-x").addEventListener("click", () => d.close());
 
   // gli "Annulla" si confermano tenendo premuto: smetto di cercarle e fermo i download (quelle in Jellyfin restano)
-  async function invia(percorso, corpo) {
+  async function invia(percorso, corpo, attesa) {
     try {
-      const r = await inviaJSON(`/api/serie/${d.dataset.serieId}/${percorso}`, corpo);
+      const r = await inviaJSON(`/api/serie/${d.dataset.serieId}/${percorso}`, corpo, attesa);
       esito.className = "messaggio-serie ok";
       esito.textContent = r.messaggio;
       await aggiornaPuntate(d);
@@ -2108,6 +2142,12 @@ function dialogoSerie() {
     else if (b.dataset.annullaPuntata) invia("annulla", { puntate: [Number(b.dataset.annullaPuntata)] });
     else if (b.dataset.stagione) invia("scarica", { stagione: Number(b.dataset.stagione) });
     else if (b.dataset.annullaStagione) invia("annulla", { stagione: Number(b.dataset.annullaStagione) });
+    else if (b.dataset.italiano || b.dataset.italianoStagione) {
+      esito.className = "messaggio-serie";
+      esito.innerHTML = `${iconaAnimata("cerco")}Cerco la versione nella tua lingua sugli indexer…`;
+      invia("italiano", b.dataset.italiano ? { puntate: [Number(b.dataset.italiano)] }
+        : { stagione: Number(b.dataset.italianoStagione) }, ATTESA_RICERCA);
+    }
   };
   box.addEventListener("click", (ev) => {
     const b = ev.target.closest("button");

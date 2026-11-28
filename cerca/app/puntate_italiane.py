@@ -22,6 +22,7 @@ import time
 
 from .automatici import NOMI, lingua_da, stato_coda, tutte_le_pagine
 from .lingue_release import lingue_audio
+from .rete import ErroreServizio
 
 log = logging.getLogger("cerca.puntate_italiane")
 
@@ -213,6 +214,40 @@ class PuntateItaliane:
         except Exception:  # noqa: BLE001 - quel torrent non si riprova, gli altri sì
             log.warning("Download di %s non avviato", risultato.get("titolo"), exc_info=True)
             return False
+
+    async def forza(self, id_serie: int, ids: list[int]) -> str:
+        """Cerca adesso la versione nella lingua preferita di queste puntate, anche se sono già
+        scaricate (in un'altra lingua) o se i loro torrent erano già stati provati. Quello che non
+        trova con i titoli italiani lo chiede anche a Sonarr, che lo sostituisce appena esce."""
+        nome_lingua = NOMI.get(self.lingua, self.lingua).lower()
+        episodi = {e["id"]: e for e in await self.serie._api("GET", "episode", params={"seriesId": id_serie}) or []
+                   if e.get("id") in set(ids)}
+        if not episodi:
+            raise ErroreServizio("Non trovo queste puntate in Sonarr.", "Riapri la serie e riprova.")
+        mancanti = [(i, e.get("seasonNumber") or 0, e.get("episodeNumber") or 0) for i, e in episodi.items()]
+        coperte: set[int] = set()
+        if self.config.prowlarr_chiave:
+            serie = await self.serie._api("GET", f"series/{id_serie}") or {}
+            titoli = [*titoli_ricordati(self.archivio, id_serie), serie.get("title", ""),
+                      *(a.get("title", "") for a in serie.get("alternateTitles") or [])]
+            risposta = await self.prowlarr.cerca_serie(id_serie, titoli)
+            stato = self._stato()
+            for risultato, puntate in scegli(risposta.get("risultati") or [], mancanti, self.lingua, set()):
+                if await self._scarica(id_serie, serie, risultato):
+                    coperte.update(puntate)
+                    stato["avviate"].update({str(p): time.time() for p in puntate})
+                stato["tentati"].append(risultato["id"])
+            self._salva(stato)
+        resto = [i for i in episodi if i not in coperte]
+        if resto:  # Sonarr con i titoli inglesi: se trova la versione buona sostituisce il file da solo
+            await self.serie.scarica_puntate(resto)
+        if coperte and not resto:
+            return f"Trovata in {nome_lingua}: parte adesso, la vedi nella pagina Download."
+        if coperte:
+            return (f"Trovate in {nome_lingua} {len(coperte)} puntate su {len(episodi)}: partono adesso. "
+                    "Le altre le cerca anche Sonarr e le sostituisce appena escono.")
+        return (f"Per ora non la trovo in {nome_lingua}. L'ho chiesta anche a Sonarr: "
+                "appena esce sostituisce da solo quella che hai.")
 
     async def _annulla_sostituite(self, coda: list[dict], coperte: set[int]) -> None:
         """Le versioni in un'altra lingua che Sonarr stava scaricando: ora arriva quella buona.

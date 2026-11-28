@@ -592,6 +592,10 @@ div.errore p, .nota p { margin: 2px 0 0; color: var(--testo-2); }
 .puntata button { min-height: 34px; padding: 0 12px; }
 .puntata button svg { width: 16px; height: 16px; }
 .azioni-puntata { display: flex; gap: 6px; flex-shrink: 0; }
+.azioni-stagione { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.cerca-lingua { display: inline-flex; align-items: center; gap: 6px; }
+.cerca-lingua .icona { width: 16px; height: 16px; }
+@media (max-width: 480px) { .puntata .cerca-lingua span { display: none; } }
 .puntata .da-qui { display: inline-flex; align-items: center; gap: 4px; padding: 0 10px; font-size: .85rem; }
 .serie-au { border-top: 1px solid var(--linea); margin-top: 12px; padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .au-testa { display: flex; flex-direction: column; gap: 2px; }
@@ -655,6 +659,7 @@ dialog h2 { font: var(--peso-titolo) 1.6rem/1.1 var(--serif); }
 .messaggio-serie { min-height: 1.3rem; margin: 0; }
 .messaggio-serie.ok { color: var(--verde); }
 .messaggio-serie.errore { color: var(--rosso); }
+.messaggio-serie .ia { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
 
 /* etichette (ultime ricerche) e genere */
 .etichette { display: flex; flex-wrap: wrap; gap: 6px; }

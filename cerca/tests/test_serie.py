@@ -53,6 +53,8 @@ def sonarr(serie_per_termine, aggiunte, gia_seguite=(), comandi=None):
             return httpx.Response(200, json=EPISODI)
         if percorso == "queue/details":
             return httpx.Response(200, json=[{"id": 50, "episodeId": 2, "size": 100, "sizeleft": 25}])
+        if percorso == "episodefile":
+            return httpx.Response(200, json=[{"id": 1, "languages": [{"name": "English"}], "customFormats": []}])
         if percorso in ("episode/monitor", "command") or percorso.startswith("queue/"):
             comandi.append((percorso, json.loads(r.content) if r.content else dict(r.url.params)))
             return httpx.Response(200, json={})

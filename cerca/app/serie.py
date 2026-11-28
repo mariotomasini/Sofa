@@ -240,11 +240,13 @@ class Serie:
 
     async def puntate(self, serie_id: int) -> list[dict]:
         """Stagioni e puntate con lo stato di ognuna (pronta, in download, cercata, da scaricare)."""
-        episodi, coda = await asyncio.gather(
+        episodi, coda, file = await asyncio.gather(
             self._api("GET", "episode", params={"seriesId": serie_id}),
             self._api("GET", "queue/details", params={"seriesId": serie_id}),
+            self._api("GET", "episodefile", params={"seriesId": serie_id}),
         )
         in_coda = {c.get("episodeId"): c for c in coda or []}
+        per_file = {f.get("id"): f for f in file or []}
         oggi = dt.datetime.now(dt.UTC)
         stagioni: dict[int, list[dict]] = {}
         for e in sorted(episodi or [], key=lambda x: (x.get("seasonNumber", 0), x.get("episodeNumber", 0))):
@@ -265,6 +267,8 @@ class Serie:
                 "id": e["id"], "numero": e.get("episodeNumber", 0), "titolo": e.get("title") or "",
                 "data": uscita[:10], "stato": stato, "seguita": bool(e.get("monitored")),
                 "percentuale": round(100 * (1 - c.get("sizeleft", 0) / c["size"]), 1) if c and c.get("size") else 0,
+                # il file, per dire in che lingua è (lo legge main.py): non va alla pagina
+                "_file": per_file.get(e.get("episodeFileId")) if e.get("hasFile") else None,
             })
         return [{"numero": n, "puntate": p} for n, p in sorted(stagioni.items()) if n > 0 or len(stagioni) == 1]
 
