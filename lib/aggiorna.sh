@@ -107,6 +107,7 @@ aggiorna_servizi() {
       errore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova: mediabox update"
     }
   fi
+  cartella_media_pronta || { stato_aggiornamento errore "Il disco con film e musica non è collegato: ricollegalo e riprova."; richiedi_disco_media; }
   # cartelle e permessi dei volumi: un programma nuovo (es. Navidrome) ha un volume nuovo, creato di root
   compose run --rm --remove-orphans -T configuratore prepara || avviso "Non sono riuscito a preparare le cartelle."
   compose up -d --remove-orphans || {
@@ -219,7 +220,50 @@ SupplementaryGroups=docker
 ExecStartPre=+$MEDIABOX_DIR/mediabox prepara-cartella
 ExecStart=$MEDIABOX_DIR/mediabox applica-impostazioni
 UNIT
+  # "Cerca i dischi" nella pagina: rilegge i dischi collegati, senza riavviare nulla
+  sudo tee /etc/systemd/system/mediabox-dischi.path >/dev/null <<UNIT
+[Unit]
+Description=mediabox: guarda se la pagina chiede di rileggere i dischi
+
+[Path]
+PathExists=$MEDIABOX_DIR/.dischi-da-leggere
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  sudo tee /etc/systemd/system/mediabox-dischi.service >/dev/null <<UNIT
+[Unit]
+Description=mediabox: rilegge i dischi collegati e il loro spazio
+
+[Service]
+Type=oneshot
+User=$(id -un)
+ExecStart=$MEDIABOX_DIR/mediabox leggi-dischi
+UNIT
+  # il disco dei media: se si scollega avvisa e mette in pausa, quando torna fa ripartire
+  sudo tee /etc/systemd/system/mediabox-disco.service >/dev/null <<UNIT
+[Unit]
+Description=mediabox: controlla che il disco di film e musica sia collegato
+After=docker.service
+
+[Service]
+Type=oneshot
+User=$(id -un)
+SupplementaryGroups=docker
+ExecStart=$MEDIABOX_DIR/mediabox controlla-disco
+UNIT
+  sudo tee /etc/systemd/system/mediabox-disco.timer >/dev/null <<'UNIT'
+[Unit]
+Description=mediabox: controlla il disco di film e musica ogni minuto
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target
+UNIT
   sudo systemctl daemon-reload
-  sudo systemctl enable --now mediabox-impostazioni.path >/dev/null 2>&1
+  sudo systemctl enable --now mediabox-impostazioni.path mediabox-dischi.path mediabox-disco.timer >/dev/null 2>&1
   ok "Impostazioni dal browser pronte: $(indirizzo_principale)/impostazioni/"
 }

@@ -161,6 +161,9 @@ function Applica-Configurazione {
     Invoca-Compose build -q cerca | Out-Host
     if ($LASTEXITCODE -ne 0) { Esci-ConErrore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova." }
     Scrivi-Titolo "Avvio i servizi"
+    if (-not (Test-CartellaMediaPronta)) {
+        Esci-ConErrore "Il disco con film e musica non è collegato: $(Leggi-Env "MEDIA_DIR" $script:EnvFile)" "Ricollegalo: mediabox riparte da solo. La cartella scelta resta questa."
+    }
     Invoca-Compose run --rm --remove-orphans -T configuratore prepara | Out-Host
     # la pagina della configurazione passa a Caddy (/impostazioni): libera la porta
     Ferma-ProceduraWeb
@@ -234,11 +237,14 @@ function Con-Registro([scriptblock]$Blocco) {
 
 # I dischi da proporre per i media, con lo spazio libero
 function Scrivi-Dischi {
-    $dischi = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Sort-Object FreeSpace -Descending)
+    # 3 = dischi fissi (anche quelli USB esterni), 2 = chiavette e schede: si vedono tutti, con lo spazio
+    $dischi = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=2 OR DriveType=3" |
+        Where-Object { $_.Size -gt 1GB } | Sort-Object FreeSpace -Descending)
     $migliore = $dischi | Select-Object -First 1
     $elenco = foreach ($d in $dischi) {
         $percorso = if ($d.DeviceID -eq "C:") { "C:/Mediabox/dati" } else { "$($d.DeviceID)/Mediabox" }
         $nome = if ($d.VolumeName) { "Disco $($d.DeviceID) ($($d.VolumeName))" } else { "Disco $($d.DeviceID)" }
+        if ($d.DriveType -eq 2) { $nome = "$nome (USB)" }
         [ordered]@{
             percorso = $percorso; nome = $nome
             libero_gb = [math]::Round($d.FreeSpace / 1GB); totale_gb = [math]::Round($d.Size / 1GB)
@@ -246,7 +252,28 @@ function Scrivi-Dischi {
         }
     }
     $json = ConvertTo-Json -InputObject @($elenco) -Depth 3
-    [System.IO.File]::WriteAllText((Join-Path $script:MediaboxDir "dischi.json"), $json, $Utf8SenzaBom)
+    # prima un file nuovo, poi lo scambio: la pagina non legge mai un file a metà
+    $file = Join-Path $script:MediaboxDir "dischi.json"
+    [System.IO.File]::WriteAllText("$file.nuovo", $json, $Utf8SenzaBom)
+    Move-Item -LiteralPath "$file.nuovo" -Destination $file -Force
+}
+
+# La pagina nel browser chiede di rileggere i dischi creando questo file
+function Rispondi-RichiestaDischi {
+    $richiesta = Join-Path $script:MediaboxDir ".dischi-da-leggere"
+    if (-not (Test-Path $richiesta)) { return }
+    Remove-Item $richiesta -Force -ErrorAction SilentlyContinue
+    try { Scrivi-Dischi } catch { }
+}
+
+# "mediabox dischi": rilegge i dischi e li mostra
+function Mostra-Dischi {
+    Scrivi-Dischi
+    Scrivi-Titolo "Dischi per film e musica"
+    $elenco = @(Get-Content (Join-Path $script:MediaboxDir "dischi.json") -Raw | ConvertFrom-Json)
+    foreach ($d in $elenco) {
+        Write-Host "  $($d.nome): $($d.libero_gb) GB liberi su $($d.totale_gb) GB  ->  $($d.percorso)"
+    }
 }
 
 function Avvia-ProceduraWeb {
@@ -277,6 +304,7 @@ function Attendi-ProceduraWeb {
             Scrivi-Avviso "La pagina di configurazione si è chiusa: la riapro."
             Avvia-ProceduraWeb
         }
+        Rispondi-RichiestaDischi
         Start-Sleep -Seconds 2
     }
     Remove-Item $flag -Force
@@ -327,4 +355,49 @@ function Calcola-Crc32([byte[]]$Dati) {
         }
     }
     return [uint32]($crc -bxor $tutti)
+}
+
+# --- Il disco dei media ------------------------------------------------------------------------
+# Se il disco scelto (es. USB) si scollega, la scelta resta quella: i programmi che lo usano vanno
+# in pausa, arriva un avviso sul telefono e ripartono da soli quando il disco torna.
+function Test-CartellaMediaPronta([string]$Cartella) {
+    if (-not $Cartella) { $Cartella = Leggi-Env "MEDIA_DIR" $script:EnvFile }
+    $c = $Cartella -replace "/", "\"
+    $segno = Join-Path $c ".mediabox-disco"
+    $inUso = Join-Path $script:MediaboxDir "cartella-media"
+    if (-not (Test-Path -LiteralPath $segno) -and (Test-Path -LiteralPath (Join-Path $c "media")) -and (Test-Path -LiteralPath (Join-Path $c "downloads"))) {
+        # installazioni di prima del segno: le cartelle dei media bastano a riconoscerla
+        try { [System.IO.File]::WriteAllText($segno, "Cartella dei media di mediabox: non cancellare questo file.`n", $Utf8SenzaBom) } catch { }
+    }
+    $prima = if (Test-Path $inUso) { (Get-Content $inUso -Raw).Trim() } else { "" }
+    if (Test-Path -LiteralPath $segno) {
+        if ($prima -ne $Cartella) { [System.IO.File]::WriteAllText($inUso, "$Cartella`n", $Utf8SenzaBom) }
+        return $true
+    }
+    return ($prima -ne $Cartella)  # una cartella appena scelta va bene: la si crea
+}
+
+function Controlla-Disco {
+    if (-not (Test-Path (Join-Path $script:MediaboxDir "generato\docker-compose.yml"))) { return }
+    $cartella = Leggi-Env "MEDIA_DIR" $script:EnvFile
+    if (-not $cartella) { return }
+    $stato = Join-Path $script:MediaboxDir ".disco-scollegato"
+    if (Test-CartellaMediaPronta $cartella) {
+        if (-not (Test-Path $stato)) { return }
+        Remove-Item $stato -Force -ErrorAction SilentlyContinue
+        Senza-Stderr { Invoca-Compose up -d *> $null }
+        Invia-Ntfy "Il disco di film e musica è di nuovo collegato: mediabox è ripartito."
+        return
+    }
+    # finché manca, nessun programma deve usarlo
+    $c = ($cartella -replace "\\", "/").TrimEnd("/").ToLower()
+    $ids = @(Senza-Stderr { Invoca-Compose ps -q } | Where-Object { $_ })
+    foreach ($id in $ids) {
+        $fonti = @(& docker inspect --format '{{range .Mounts}}{{.Source}}|{{end}}' $id 2>$null) -join ""
+        $fonti = ($fonti -replace "\\", "/").ToLower()
+        if ($fonti -match [regex]::Escape($c) + "(/|\|)") { & docker stop $id *> $null }
+    }
+    if (Test-Path $stato) { return }
+    [System.IO.File]::WriteAllText($stato, (Get-Date -Format "yyyy-MM-ddTHH:mm:ss"), $Utf8SenzaBom)
+    Invia-Ntfy "Il disco di film e musica non è collegato ($cartella). Ho messo in pausa i programmi che lo usano: ricollegalo e ripartono da soli. La cartella scelta resta quella."
 }

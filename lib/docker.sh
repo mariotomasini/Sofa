@@ -94,6 +94,7 @@ applica() {
   info "Preparo Cerca"
   compose build -q cerca || errore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova."
   titolo "Avvio i servizi"
+  richiedi_disco_media
   compose run --rm --remove-orphans -T configuratore prepara
   # la pagina della configurazione passa a Caddy (/impostazioni): libera la porta
   ferma_procedura_web
@@ -122,6 +123,7 @@ applica_necessario() {
   prepara="$(voce_piano prepara)"
   configuratore_genera
   titolo "Applico le modifiche"
+  richiedi_disco_media
   scarica_mancanti
   if [[ "$prepara" == "si" ]]; then
     compose run --rm --remove-orphans -T configuratore prepara
@@ -163,19 +165,62 @@ con_registro() {
   return "$esito"
 }
 
-# I dischi da proporre per i media: quello di sistema e quelli molto capienti
+# Testo sicuro dentro le virgolette del JSON
+_json_testo() { local t="${1//\\/\\\\}"; t="${t//\"/\\\"}"; printf '%s' "${t//$'\t'/ }"; }
+
+# I dischi da proporre per i media, con lo spazio: quello di sistema e tutti gli altri montati,
+# anche le chiavette e i dischi USB (che Ubuntu monta in /media/<utente>/<nome>).
+# Si rifà ogni volta che la pagina lo chiede: un disco attaccato dopo compare subito.
 scrivi_dischi() {
-  local file="$MEDIABOX_DIR/dischi.json" libero_root totale_root
-  read -r totale_root libero_root < <(df -P -B1G / | awk 'NR==2 {print $2, $4}')
-  {
-    printf '[{"percorso": "/srv/mediabox/dati", "nome": "Disco del sistema", "libero_gb": %s, "totale_gb": %s}' \
-      "$libero_root" "$totale_root"
-    df -P -B1G -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null \
-      | awk -v root="$libero_root" 'NR>1 && $6 != "/" && $6 !~ "^/(boot|snap|run|dev|sys|proc|var/lib/docker)" && $4 >= 20 \
-          {gsub(/"/, "", $6); printf ", {\"percorso\": \"%s/mediabox\", \"nome\": \"Disco %s\", \"libero_gb\": %s, \"totale_gb\": %s, \"consigliato\": %s}", \
-           $6, $6, $4, $2, ($4 > 2 * root ? "true" : "false")}'
-    printf ']\n'
-  } > "$file"
+  local file="$MEDIABOX_DIR/dischi.json" libero_root totale_root dev_root
+  local sorgente totale libero punto etichetta nome visti="" separa=", " righe=""
+  read -r dev_root totale_root libero_root < <(df -P -B1G / | awk 'NR==2 {print $1, $2, $4}')
+  righe="{\"percorso\": \"/srv/mediabox/dati\", \"nome\": \"Disco del sistema\", \"libero_gb\": $libero_root, \"totale_gb\": $totale_root}"
+  # --output con il punto di montaggio in fondo: così funzionano anche i nomi con gli spazi
+  while read -r sorgente totale libero punto; do
+    [[ -n "$punto" && "$punto" != "/" && "$sorgente" == /dev/* && "$sorgente" != "$dev_root" ]] || continue
+    [[ "$punto" =~ ^/(boot|snap|run/(user|snapd|docker)|dev|sys|proc|var/lib/docker|efi)(/|$) ]] && continue
+    [[ "$totale" -ge 2 ]] || continue
+    # lo stesso disco montato in due posti si propone una volta sola
+    [[ "$visti" == *"|$sorgente|"* ]] && continue
+    visti+="|$sorgente|"
+    etichetta="$(lsblk -no LABEL "$sorgente" 2>/dev/null | head -n1)"
+    nome="Disco ${etichetta:-$(basename "$punto")}"
+    [[ "$(lsblk -no HOTPLUG "$sorgente" 2>/dev/null | head -n1 | tr -d ' ')" == "1" ]] && nome="$nome (USB)"
+    righe+="$separa{\"percorso\": \"$(_json_testo "${punto%/}/mediabox")\", \"nome\": \"$(_json_testo "$nome")\", \"libero_gb\": $libero, \"totale_gb\": $totale, \"consigliato\": $([[ "$libero" -gt $((2 * libero_root)) && "$libero" -ge 20 ]] && echo true || echo false)}"
+  done < <(df -B1G --output=source,size,avail,target -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null \
+             | awk 'NR>1 {gsub(/G/, "", $2); gsub(/G/, "", $3); print}')
+  # prima un file nuovo, poi lo scambio: la pagina non legge mai un file a metà
+  printf '[%s]\n' "$righe" > "$file.nuovo" && mv -f "$file.nuovo" "$file"
+}
+
+# Dischi attaccati ma non ancora montati (es. chiavetta su Ubuntu Server): solo per avvisare
+dischi_non_montati() {
+  lsblk -rno PATH,FSTYPE,MOUNTPOINT,HOTPLUG,SIZE 2>/dev/null \
+    | awk '$2 != "" && $2 != "swap" && $2 != "LVM2_member" && $2 != "crypto_LUKS" && $3 == "" && $4 == "1" {print $1 " (" $5 ")"}'
+}
+
+# "mediabox dischi": rilegge i dischi e li mostra
+mostra_dischi() {
+  scrivi_dischi
+  titolo "Dischi per film e musica"
+  sed 's/}, {/}\n{/g; s/^\[//; s/\]$//' "$MEDIABOX_DIR/dischi.json" \
+    | sed -E 's/.*"percorso": "([^"]*)", "nome": "([^"]*)", "libero_gb": ([0-9]+), "totale_gb": ([0-9]+).*/  \2: \3 GB liberi su \4 GB  →  \1/'
+  local fermi
+  fermi="$(dischi_non_montati)"
+  if [[ -n "$fermi" ]]; then
+    echo
+    avviso "Collegato ma non ancora aperto da Linux: $fermi"
+    echo "  Per usarlo: sudo mkdir -p /mnt/usb && sudo mount <disco> /mnt/usb  (poi \"mediabox dischi\")"
+  fi
+}
+
+# La pagina nel browser chiede di rileggere i dischi creando questo file
+DISCHI_RICHIESTA=".dischi-da-leggere"
+rispondi_richiesta_dischi() {
+  [[ -f "$MEDIABOX_DIR/$DISCHI_RICHIESTA" ]] || return 0
+  rm -f "$MEDIABOX_DIR/$DISCHI_RICHIESTA"
+  scrivi_dischi
 }
 
 avvia_procedura_web() {
@@ -204,15 +249,83 @@ attendi_procedura_web() {
       avviso "La pagina di configurazione si è chiusa: la riapro."
       avvia_procedura_web
     fi
+    rispondi_richiesta_dischi
     sleep 2
   done
   rm -f "$flag"
   ok "Configurazione ricevuta"
 }
 
-# Crea la cartella dei media; sudo solo se serve davvero
+# --- Il disco dei media ------------------------------------------------------------------------
+# Se il disco scelto (es. USB) si scollega, la scelta resta quella: mediabox mette in pausa i
+# programmi che lo usano, avvisa sul telefono e li fa ripartire da solo quando il disco torna.
+# Non ricrea mai la cartella vuota sul disco di sistema (si riempirebbe al posto del disco giusto).
+SEGNO_DISCO=".mediabox-disco"         # dentro la cartella dei media: c'è solo se il disco è collegato
+DISCO_SCOLLEGATO=".disco-scollegato"  # nella cartella di mediabox: la pagina mostra l'avviso
+CARTELLA_IN_USO="cartella-media"      # l'ultima cartella dei media vista collegata
+
+# Vero se la cartella dei media si può usare. Falso solo se era già in uso e ora manca:
+# una cartella nuova (appena scelta) va bene, la crea l'installer.
+cartella_media_pronta() {
+  local cartella="${1:-$(leggi_env MEDIA_DIR "$ENV_FILE")}"
+  if [[ ! -f "$cartella/$SEGNO_DISCO" && -d "$cartella/media" && -d "$cartella/downloads" ]]; then
+    # installazioni di prima del segno: le cartelle dei media bastano a riconoscerla
+    printf 'Cartella dei media di mediabox: non cancellare questo file.\n' > "$cartella/$SEGNO_DISCO" 2>/dev/null || true
+  fi
+  if [[ -f "$cartella/$SEGNO_DISCO" ]]; then
+    [[ "$(cat "$MEDIABOX_DIR/$CARTELLA_IN_USO" 2>/dev/null)" == "$cartella" ]] \
+      || printf '%s\n' "$cartella" > "$MEDIABOX_DIR/$CARTELLA_IN_USO"
+    return 0
+  fi
+  [[ "$(cat "$MEDIABOX_DIR/$CARTELLA_IN_USO" 2>/dev/null)" != "$cartella" ]]
+}
+
+# Prima di accendere i programmi: se il disco non c'è, ci si ferma con un messaggio chiaro
+richiedi_disco_media() {
+  cartella_media_pronta && return 0
+  [[ -f "$MEDIABOX_DIR/$DISCO_SCOLLEGATO" ]] || date '+%Y-%m-%dT%H:%M:%S' > "$MEDIABOX_DIR/$DISCO_SCOLLEGATO"
+  errore "Il disco con film e musica non è collegato: $(leggi_env MEDIA_DIR "$ENV_FILE")" \
+    "Ricollegalo: entro un minuto mediabox riparte da solo. La cartella scelta resta questa."
+}
+
+# Ferma i programmi che usano la cartella dei media (gli altri, es. la pagina, restano accesi)
+ferma_programmi_media() {
+  local cartella="$1" id fonti accesi=() da_fermare=()
+  mapfile -t accesi < <(compose ps -q 2>/dev/null)
+  [[ ${#accesi[@]} -gt 0 ]] || return 0
+  while IFS='|' read -r id fonti; do
+    [[ "|$fonti|" == *"|$cartella|"* || "|$fonti|" == *"|$cartella/"* ]] && da_fermare+=("$id")
+  done < <("${DOCKER[@]}" inspect --format '{{.Id}}|{{range .Mounts}}{{.Source}}|{{end}}' "${accesi[@]}" 2>/dev/null)
+  [[ ${#da_fermare[@]} -eq 0 ]] || "${DOCKER[@]}" stop "${da_fermare[@]}" >/dev/null 2>&1 || true
+}
+
+# Ogni minuto (timer di systemd): disco scollegato → pausa e avviso; ricollegato → riparte
+controlla_disco() {
+  [[ -f "$MEDIABOX_DIR/generato/docker-compose.yml" ]] || return 0
+  local cartella stato="$MEDIABOX_DIR/$DISCO_SCOLLEGATO"
+  cartella="$(leggi_env MEDIA_DIR "$ENV_FILE")"
+  [[ -n "$cartella" ]] || return 0
+  if cartella_media_pronta "$cartella"; then
+    [[ -f "$stato" ]] || return 0
+    rm -f "$stato"
+    compose up -d >/dev/null 2>&1 || true
+    ok "Disco dei media di nuovo collegato: programmi ripartiti"
+    notifica_ntfy "Il disco di film e musica è di nuovo collegato: mediabox è ripartito."
+    return 0
+  fi
+  # finché manca, si controlla che nessun programma ci scriva (es. ripartito dopo un riavvio)
+  ferma_programmi_media "$cartella"
+  [[ -f "$stato" ]] && return 0
+  date '+%Y-%m-%dT%H:%M:%S' > "$stato"
+  avviso "Il disco dei media non è collegato ($cartella): programmi in pausa"
+  notifica_ntfy "Il disco di film e musica non è collegato ($cartella). Ho messo in pausa i programmi che lo usano: ricollegalo e ripartono da soli. La cartella scelta resta quella."
+}
+
+# Crea la cartella dei media; sudo solo se serve davvero (mai se è quella di un disco scollegato)
 assicura_cartella() {
   local cartella="$1"
+  cartella_media_pronta "$cartella" || errore "Il disco con film e musica non è collegato: $cartella" \
+    "Ricollegalo e riprova. La cartella scelta resta questa."
   if mkdir -p "$cartella" 2>/dev/null && [[ -w "$cartella" ]]; then
     return 0
   fi

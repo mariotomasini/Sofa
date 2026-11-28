@@ -20,6 +20,14 @@
   </header>
 
   <main id="contenuto">
+    {% if stato.disco_scollegato %}
+    <div class="riquadro errore disco-scollegato" role="alert">
+      <h2>Il disco di film e musica non è collegato</h2>
+      <p>Non trovo <code>{{ stato.disco_scollegato.cartella }}</code> (dal {{ stato.disco_scollegato.dal }}).
+        I programmi che lo usano sono in pausa: ricollegalo e ripartono da soli entro un minuto.
+        La cartella scelta resta questa.</p>
+    </div>
+    {% endif %}
     <!-- ======================= Procedura guidata ======================= -->
     <form id="modulo" class="vista" data-vista="procedura" novalidate hidden>
       <div class="passi-indicatore" aria-hidden="true"><span id="indicatore-testo"></span><div class="tacche" id="tacche"></div></div>
@@ -156,10 +164,10 @@
         <h1 id="t-cartella">Dove salvo film e musica?</h1>
         <p class="solo-procedura">Ti consiglio il disco con più spazio libero.</p>
         <p class="solo-impostazioni">Se scegli un'altra cartella, sposto lì tutto quello che c'è già. Con tanti film può volerci molto.</p>
-        <div class="dischi" role="radiogroup" aria-labelledby="t-cartella">
+        <div class="dischi" id="elenco-dischi" role="radiogroup" aria-labelledby="t-cartella">
           {% for d in stato.dischi or [] %}
           {% set scelto = (d.percorso == s.cartella) if stato.configurato else d.consigliato %}
-          <label class="disco" for="disco-{{ loop.index }}">
+          <label class="disco disco-trovato" for="disco-{{ loop.index }}">
             <input type="radio" name="disco" id="disco-{{ loop.index }}" value="{{ d.percorso }}"{% if scelto %} checked{% endif %}>
             <span class="disco-testo">
               <strong>{{ d.nome }}{% if d.consigliato and not stato.configurato %} <em class="consigliato">consigliato</em>{% endif %}</strong>
@@ -180,6 +188,8 @@
             </span>
           </label>
         </div>
+        <p class="cerca-dischi"><button type="button" class="contorno" id="cerca-dischi">Cerca di nuovo i dischi</button>
+          <small>Hai appena attaccato un disco o una chiavetta USB? Premi qui, non serve riavviare.</small></p>
         <p class="messaggio" id="msg-cartella" role="status"></p>
       </section>
 

@@ -1,3 +1,16 @@
+{#- La cartella dei media (spesso un disco esterno): se il disco non è collegato, Docker NON deve
+    ricreare la cartella vuota sul disco di sistema, altrimenti i programmi ci scrivono e lo riempiono.
+    Il programma resta fermo e riparte da solo quando il disco torna. #}
+{%- macro cartella_media(sotto, dentro, sola_lettura=False) -%}
+type: bind
+        source: "{{ MEDIA_DIR }}{{ sotto }}"
+        target: {{ dentro }}
+{%- if sola_lettura %}
+        read_only: true
+{%- endif %}
+        bind:
+          create_host_path: false
+{%- endmacro %}
 # -----------------------------------------------------------------------------
 #  FILE GENERATO DA MEDIABOX — non modificarlo a mano.
 #  Cambia il file .env e poi esegui "mediabox configura".
@@ -108,7 +121,7 @@ services:
     volumes:
       - ./homepage:/app/config
       # solo per mostrare lo spazio libero nel Pannello
-      - "{{ MEDIA_DIR }}:/dati-media:ro"
+      - {{ cartella_media("", "/dati-media", True) }}
     labels: *custodito
 
   jellyfin:
@@ -127,7 +140,7 @@ services:
     volumes:
       - jellyfin_config:/config
       - jellyfin_cache:/cache
-      - "{{ MEDIA_DIR }}/media:/data"
+      - {{ cartella_media("/media", "/data") }}
     labels: *custodito
     healthcheck:
       <<: *controllo
@@ -146,7 +159,7 @@ services:
       - "{{ TORRENT_PORT }}:{{ TORRENT_PORT }}/udp"
     volumes:
       - qbittorrent_config:/config
-      - "{{ MEDIA_DIR }}:/data"
+      - {{ cartella_media("", "/data") }}
     cpu_shares: *sottofondo
     labels: *custodito
     healthcheck:
@@ -166,7 +179,7 @@ services:
       RADARR__LOG__ANALYTICSENABLED: "False"
     volumes:
       - radarr_config:/config
-      - "{{ MEDIA_DIR }}:/data"
+      - {{ cartella_media("", "/data") }}
     cpu_shares: *sottofondo
     labels: *custodito
     healthcheck:
@@ -206,7 +219,7 @@ services:
       SONARR__LOG__ANALYTICSENABLED: "False"
     volumes:
       - sonarr_config:/config
-      - "{{ MEDIA_DIR }}:/data"
+      - {{ cartella_media("", "/data") }}
     cpu_shares: *sottofondo
     labels: *custodito
     healthcheck:
@@ -226,7 +239,7 @@ services:
       - /dev/dvb:/dev/dvb
     volumes:
       - tvheadend_config:/config
-      - "{{ MEDIA_DIR }}/media/registrazioni/tvheadend:/recordings"
+      - {{ cartella_media("/media/registrazioni/tvheadend", "/recordings") }}
 {%- endif %}
 {%- if lidarr %}
 
@@ -243,7 +256,7 @@ services:
       LIDARR__LOG__ANALYTICSENABLED: "False"
     volumes:
       - lidarr_config:/config
-      - "{{ MEDIA_DIR }}:/data"
+      - {{ cartella_media("", "/data") }}
     cpu_shares: *sottofondo
     labels: *custodito
     healthcheck:
@@ -269,7 +282,7 @@ services:
       ND_LOGLEVEL: warn
     volumes:
       - navidrome_dati:/data
-      - "{{ MEDIA_DIR }}/media/musica:/music:ro"
+      - {{ cartella_media("/media/musica", "/music", True) }}
     labels: *custodito
     healthcheck:
       <<: *controllo
@@ -294,7 +307,7 @@ services:
       REDIS_HOSTNAME: immich-redis
       IMMICH_LOG_LEVEL: warn
     volumes:
-      - "{{ MEDIA_DIR }}/foto:/data"
+      - {{ cartella_media("/foto", "/data") }}
     depends_on:
       immich-db:
         condition: service_healthy
@@ -359,7 +372,7 @@ services:
       <<: *utente
     volumes:
       - bazarr_config:/config
-      - "{{ MEDIA_DIR }}:/data"
+      - {{ cartella_media("", "/data") }}
     cpu_shares: *sottofondo
     labels: *custodito
     healthcheck:
@@ -416,7 +429,7 @@ services:
       TG_DOWNLOAD_ROOT: /downloads/tgarr
     volumes:
       - tgarr_session:/app/session
-      - "{{ MEDIA_DIR }}/downloads:/downloads"
+      - {{ cartella_media("/downloads", "/downloads") }}
     cpu_shares: *sottofondo
 
   tgarr:
@@ -439,7 +452,7 @@ services:
       TGARR_UPDATE_CHECK: "false"
     volumes:
       - tgarr_session:/app/session
-      - "{{ MEDIA_DIR }}/downloads:/downloads"
+      - {{ cartella_media("/downloads", "/downloads") }}
     ports:
       - "{{ TGARR_PORT }}:8088"
     cpu_shares: *sottofondo
@@ -489,7 +502,7 @@ services:
       EXTRA_FILESYSTEMS: /extra-filesystems/media
     volumes:
       - beszel_chiave:/chiave:ro
-      - "{{ MEDIA_DIR }}:/extra-filesystems/media:ro"
+      - {{ cartella_media("", "/extra-filesystems/media", True) }}
 {%- endif %}
 
   # Ricerca unificata dei film (TMDB + Internet Archive + Prowlarr)
@@ -535,7 +548,7 @@ services:
       FOTO_COPIA: "{{ 'si' if foto_copia else 'no' }}"
     volumes:
       - cerca_dati:/dati
-      - "{{ MEDIA_DIR }}:/data"
+      - {{ cartella_media("", "/data") }}
 {%- if foto_copia %}
       # copia di sicurezza notturna delle foto, su un altro disco
       - "{{ foto_copia }}:/copia-foto"
@@ -620,7 +633,7 @@ services:
     profiles: ["strumenti"]
     volumes:
       - ..:/mediabox
-      - "{{ MEDIA_DIR }}:/data"
+      - {{ cartella_media("", "/data") }}
       - jellyfin_config:/volumi/jellyfin_config
       - qbittorrent_config:/volumi/qbittorrent_config
       - radarr_config:/volumi/radarr_config

@@ -122,6 +122,7 @@ function mostraPasso(indice) {
   $("indicatore-testo").textContent = attuale === 0 ? "" : `Passo ${attuale} di ${passi.length - 1}`;
   $("tacche").innerHTML = passi.slice(1).map((_, i) => `<span class="${i < attuale ? "piena" : ""}"></span>`).join("");
   if (passi[attuale] === "riepilogo") riempiRiepilogo();
+  if (passi[attuale] === "cartella") cercaDischi(false);
   const campo = { tmdb: $("tmdb"), password: $("password") }[passi[attuale]];
   if (campo && window.matchMedia("(min-width: 700px)").matches) campo.focus();
   window.scrollTo(0, 0);
@@ -217,6 +218,52 @@ $("prova-ntfy").addEventListener("click", async () => {
   } catch (e) { messaggio("msg-ntfy", e.message); }
   b.disabled = false;
 });
+
+// --- dischi: si rileggono quando apri il passo o premi "Cerca di nuovo i dischi" ----------------
+function htmlDisco(d, i, scelto) {
+  const usato = d.totale_gb ? Math.round((1 - d.libero_gb / d.totale_gb) * 100) : 0;
+  return `<label class="disco disco-trovato" for="disco-${i}">` +
+    `<input type="radio" name="disco" id="disco-${i}" value="${esc(d.percorso)}"${scelto ? " checked" : ""}>` +
+    `<span class="disco-testo"><strong>${esc(d.nome)}${d.consigliato && !STATO.configurato ? ' <em class="consigliato">consigliato</em>' : ""}</strong>` +
+    `<code>${esc(d.percorso)}</code>` +
+    (d.totale_gb ? `<span class="barra-disco" aria-hidden="true"><span style="width: ${usato}%"></span></span>` +
+      `<small>${d.libero_gb} GB liberi su ${d.totale_gb} GB</small>` : "") +
+    `</span></label>`;
+}
+
+function disegnaDischi(dischi) {
+  const prima = cartellaScelta();
+  const altro = $("disco-altro");
+  const conosciuto = dischi.some((d) => d.percorso === prima);
+  document.querySelectorAll("#elenco-dischi .disco-trovato").forEach((l) => l.remove());
+  const html = dischi.map((d, i) => htmlDisco(d, i + 1,
+    conosciuto ? d.percorso === prima : (!prima && (STATO.configurato ? d.percorso === (STATO.scelte || {}).cartella : d.consigliato)))).join("");
+  altro.closest("label").insertAdjacentHTML("beforebegin", html);
+  if (prima && !conosciuto && !altro.checked) { altro.checked = true; $("cartella-altra").value = prima; }
+  STATO.dischi = dischi;
+}
+
+let cercoDischi = null;
+function cercaDischi(aMano) {
+  if (cercoDischi) return cercoDischi;
+  const b = $("cerca-dischi");
+  b.disabled = true;
+  if (aMano) messaggio("msg-cartella", "Cerco i dischi collegati…", "info");
+  cercoDischi = api("/api/dischi", {}).then((r) => {
+    disegnaDischi(r.dischi);
+    if (aMano) {
+      messaggio("msg-cartella", r.riletti ? `Trovati ${r.dischi.length} dischi.`
+        : "Il PC non ha risposto: questa è l'ultima lista che conosco. Sul PC puoi scrivere: mediabox dischi", r.riletti ? "ok" : "errore");
+    }
+    if (typeof controllaModifiche === "function" && moduloIniziale) controllaModifiche();
+  }).catch((e) => {
+    if (e.stato === 401) { location.reload(); return; }
+    if (aMano) messaggio("msg-cartella", e.message);
+  }).finally(() => { b.disabled = false; cercoDischi = null; });
+  return cercoDischi;
+}
+
+$("cerca-dischi").addEventListener("click", () => cercaDischi(true));
 
 // --- avanzamento -----------------------------------------------------------------------------
 let errori = 0;
@@ -526,6 +573,7 @@ $("esci").addEventListener("click", async () => { await api("/api/esci", {}); lo
     });
     mostraVista("impostazioni");
     seguiModifiche();
+    cercaDischi(false);
     avviaAggiornamenti();
     avviaFuoriCasa();
   } else {

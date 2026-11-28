@@ -61,7 +61,7 @@ def test_genera_base(cartella):
     compose = (cartella / "generato" / "docker-compose.yml").read_text()
     # il "$" della password va raddoppiato per Docker Compose
     assert 'ADMIN_PASSWORD: "Pa$$$$word123"' in compose
-    assert '"D:/Mediabox:/data"' in compose
+    assert 'source: "D:/Mediabox"\n        target: /data\n        bind:\n          create_host_path: false' in compose
     assert "sonarr:" not in compose and "tvheadend:" not in compose
     assert "/dev/dri" not in compose
     caddy = (cartella / "generato" / "Caddyfile").read_text()
@@ -270,6 +270,22 @@ def test_menu_impostazioni(cartella, monkeypatch, capsys):
     assert valori["SONARR_API_KEY"] == "s"  # chiave già presente: non cambia
     # le altre righe del file restano com'erano
     assert valori["TMDB_API_KEY"] == "abc"
+
+
+def test_menu_cartella_scelta_dal_numero_del_disco(cartella, monkeypatch, capsys):
+    import json
+
+    from configuratore.menu import menu
+
+    (cartella / "dischi.json").write_text(json.dumps([
+        {"percorso": "/srv/mediabox/dati", "nome": "Disco del sistema", "libero_gb": 80, "totale_gb": 240},
+        {"percorso": "/media/io/Chiavetta/mediabox", "nome": "Disco Chiavetta (USB)", "libero_gb": 57, "totale_gb": 58},
+    ]))
+    risposte = iter(["c", "2", "s"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(risposte))
+    assert menu(cartella) == 0
+    assert leggi_env(cartella / ".env")["MEDIA_DIR"] == "/media/io/Chiavetta/mediabox"
+    assert "57 GB liberi su 58 GB" in capsys.readouterr().out
 
 
 def test_menu_esci_senza_modifiche(cartella, monkeypatch):
@@ -764,7 +780,8 @@ def test_utenti_casa_dalla_pagina():
 def test_navidrome_acceso_di_base(cartella):
     genera(Impostazioni.carica(cartella), cartella)
     compose = (cartella / "generato" / "docker-compose.yml").read_text()
-    assert "  navidrome:" in compose and "D:/Mediabox/media/musica:/music:ro" in compose
+    assert "  navidrome:" in compose
+    assert 'source: "D:/Mediabox/media/musica"\n        target: /music\n        read_only: true' in compose
     assert "navidrome_dati:/volumi/navidrome_dati" in compose  # nel backup
     assert 'NAVIDROME_URL: "http://navidrome:4533"' in compose
     caddy = (cartella / "generato" / "Caddyfile").read_text()
@@ -861,7 +878,7 @@ def test_immich_acceso(cartella):
     compose = (cartella / "generato" / "docker-compose.yml").read_text()
     for servizio in ("immich-server:", "immich-machine-learning:", "immich-redis:", "immich-db:"):
         assert f"  {servizio}" in compose
-    assert '"D:/Mediabox/foto:/data"' in compose  # le foto nella cartella dei media
+    assert 'source: "D:/Mediabox/foto"\n        target: /data' in compose  # le foto nella cartella dei media
     assert "immich_db:/var/lib/postgresql/data" in compose  # il database in un volume di Docker
     assert '"2283:2283"' in compose and 'IMMICH_URL: "http://immich-server:2283"' in compose
     assert '"E:/Copie/Foto:/copia-foto"' in compose and 'FOTO_COPIA: "si"' in compose
@@ -979,3 +996,26 @@ def test_l_aggiornamento_prepara_le_cartelle_prima_di_avviare():
         testo = (RADICE / script).read_text(encoding="utf-8")
         parte = testo[testo.index("aggiorna_servizi" if script.endswith(".sh") else "function Aggiorna-Servizi"):]
         assert parte.index(prepara) < parte.index(avvio), script
+
+
+def test_disco_scollegato_docker_non_ricrea_la_cartella(cartella):
+    """Se il disco dei media manca, Docker non deve creare la cartella vuota sul disco di sistema."""
+    import yaml
+
+    genera(Impostazioni.carica(cartella), cartella)
+    servizi = yaml.safe_load((cartella / "generato" / "docker-compose.yml").read_text())["services"]
+    montaggi = [v for s in servizi.values() for v in s.get("volumes", [])
+                if isinstance(v, dict) and str(v.get("source", "")).startswith("D:/Mediabox")]
+    assert montaggi and all(v["bind"]["create_host_path"] is False for v in montaggi)
+    brevi = [v for s in servizi.values() for v in s.get("volumes", []) if isinstance(v, str)]
+    assert not any(v.startswith("D:/Mediabox") for v in brevi)
+    assert next(v for v in servizi["homepage"]["volumes"] if isinstance(v, dict))["read_only"] is True
+
+
+def test_prepara_scrive_il_segno_del_disco(cartella, tmp_path):
+    from configuratore.prepara import SEGNO_DISCO, crea_cartelle
+
+    dati = tmp_path / "dati"
+    crea_cartelle(Impostazioni.carica(cartella), dati)
+    assert (dati / SEGNO_DISCO).exists()
+    assert (dati / "media" / "registrazioni" / "tvheadend").is_dir()  # montata da tvheadend

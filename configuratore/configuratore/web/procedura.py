@@ -12,6 +12,7 @@ File scambiati con l'installer e con lo script mediabox (tutti nella cartella di
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import hmac
 import json
@@ -30,6 +31,8 @@ FLAG_APPLICA = ".da-applicare"
 LOG = "installazione.log"
 STATO = "installazione.stato"
 DISCHI = "dischi.json"
+DISCO_SCOLLEGATO = ".disco-scollegato"  # il disco dei media manca: la pagina avvisa
+RICHIESTA_DISCHI = ".dischi-da-leggere"  # la pagina chiede al PC di rileggere i dischi
 ESITO = "generato/esito.json"
 
 # Come raggruppare le voci nella pagina
@@ -172,6 +175,37 @@ def dischi(cartella: Path, v: dict[str, str]) -> list[dict]:
     if not any(p["consigliato"] for p in proposte):
         max(proposte, key=lambda p: p["libero_gb"])["consigliato"] = True
     return proposte
+
+
+def richiedi_dischi(cartella: Path) -> float:
+    """Chiede al PC (systemd o l'installer) di rileggere i dischi. Dà l'ora dell'elenco attuale."""
+    try:
+        prima = (cartella / DISCHI).stat().st_mtime
+    except OSError:
+        prima = 0.0
+    (cartella / RICHIESTA_DISCHI).write_text("", encoding="utf-8")
+    return prima
+
+
+def dischi_riletti(cartella: Path, prima: float) -> bool:
+    """Vero quando il PC ha scritto un elenco dei dischi più nuovo di quello di prima."""
+    try:
+        return (cartella / DISCHI).stat().st_mtime > prima and not (cartella / RICHIESTA_DISCHI).exists()
+    except OSError:
+        return False
+
+
+def disco_scollegato(cartella: Path, v: dict[str, str]) -> dict | None:
+    """Se il disco dei media si è scollegato (lo scrive "mediabox controlla-disco"): da quando."""
+    try:
+        quando = (cartella / DISCO_SCOLLEGATO).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    try:
+        dal = datetime.datetime.fromisoformat(quando).strftime("%d/%m alle %H:%M")
+    except ValueError:
+        dal = quando or "poco fa"
+    return {"cartella": v.get("MEDIA_DIR", ""), "dal": dal}
 
 
 def scelte_attuali(v: dict[str, str]) -> dict:

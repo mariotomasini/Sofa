@@ -42,6 +42,7 @@ PIANO = "generato/aggiornamento.json"
 DA_LASCIARE = {
     ".git", ".env", "generato", "backup", "dischi.json", "installazione.log", "installazione.stato",
     ".configurazione-pronta", ".da-applicare", ".da-aggiornare", "aggiornamenti.log", STATO, INSTALLATA,
+    ".dischi-da-leggere", "dischi.json.nuovo", ".disco-scollegato", "cartella-media",
 }
 SALTA = {"__pycache__", ".pytest_cache", ".ruff_cache", "node_modules"}
 COMPONENTI = {"cerca": "cerca", "configuratore": "configuratore"}
