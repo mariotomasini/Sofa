@@ -137,8 +137,8 @@ class Impostazioni:
 
     @property
     def soulseek(self) -> bool:
-        """Soulseek (slskd): la prima fonte della musica in Cerca. Spento di base: condivide la musica."""
-        return _si(self.get("WITH_SOULSEEK", "no"))
+        """Soulseek (slskd): la prima fonte della musica in Cerca. Acceso di base."""
+        return _si(self.get("WITH_SOULSEEK", "si"))
 
     @property
     def navidrome(self) -> bool:

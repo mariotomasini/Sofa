@@ -33,7 +33,7 @@ VOCI = [
 ]
 PREDEFINITI = {
     "WITH_SONARR": "no", "WITH_ANIME": "no", "WITH_LIDARR": "no", "WITH_NAVIDROME": "si", "WITH_IMMICH": "no",
-    "WITH_SOULSEEK": "no",
+    "WITH_SOULSEEK": "si",
     "WITH_BAZARR": "si",
     "WITH_TGARR": "si",
     "WITH_FLARESOLVERR": "si", "WITH_BESZEL": "no", "AGGIORNAMENTI_AUTOMATICI": "si",

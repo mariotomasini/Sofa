@@ -1034,7 +1034,9 @@ def test_pagina_vede_i_dischi_del_pc_solo_su_linux(cartella):
         assert host[0]["source"] == "/" and host[0]["read_only"] and host[0]["bind"]["propagation"] == "rslave"
 
 
-def test_soulseek_spento_di_base(cartella):
+def test_soulseek_spento(cartella):
+    with open(cartella / ".env", "a") as f:
+        f.write("WITH_SOULSEEK=no\n")
     genera(Impostazioni.carica(cartella), cartella)
     compose = (cartella / "generato" / "docker-compose.yml").read_text()
     assert "slskd" not in compose and 'SOULSEEK_URL: ""' in compose
@@ -1042,9 +1044,7 @@ def test_soulseek_spento_di_base(cartella):
     assert not leggi_env(cartella / ".env").get("SOULSEEK_UTENTE")  # nessun account finché è spento
 
 
-def test_soulseek_acceso(cartella):
-    with open(cartella / ".env", "a") as f:
-        f.write("WITH_SOULSEEK=si\n")
+def test_soulseek_acceso_di_base(cartella):
     genera(Impostazioni.carica(cartella), cartella)
     compose = (cartella / "generato" / "docker-compose.yml").read_text()
     chiavi = leggi_env(cartella / ".env")

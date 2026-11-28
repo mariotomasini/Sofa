@@ -349,7 +349,7 @@ Per scaricare e ordinare musica in automatico attiva **Lidarr** (voce 3): cerchi
 
 #### Scaricare da Soulseek
 
-**Soulseek** è una rete di persone che condividono la loro musica: c'è tantissimo, anche il singolo brano, album rari e versioni che sugli indexer mancano. Attivalo dalle impostazioni (*Musica da Soulseek*): mediabox accende **slskd**, il programma che si collega alla rete, e da lì in poi **Soulseek è la prima fonte della musica** in Cerca, per i brani, gli album, le playlist importate e le scoperte della settimana.
+**Soulseek** è una rete di persone che condividono la loro musica: c'è tantissimo, anche il singolo brano, album rari e versioni che sugli indexer mancano. È acceso di base (si spegne dalle impostazioni, *Musica da Soulseek*): mediabox accende **slskd**, il programma che si collega alla rete, e da lì in poi **Soulseek è la prima fonte della musica** in Cerca, per i brani, gli album, le playlist importate e le scoperte della settimana.
 
 Come funziona quando premi *Scarica*:
 
@@ -357,7 +357,7 @@ Come funziona quando premi *Scarica*:
 2. per un brano si scarica solo quel file, non l'album intero. I file arrivano in `downloads/soulseek` e, finiti, Cerca li sposta in `media/musica/Artista/Album/`, dove li trovano Jellyfin e Navidrome;
 3. se quell'utente non manda niente per mezz'ora, o il download si interrompe, Cerca prova da solo **un altro utente** (fino a tre), e poi gli **indexer di Prowlarr**, come prima. Nella pagina Download vedi da chi arriva e a che posto sei in coda.
 
-Da sapere prima di accenderlo:
+Da sapere (se non ti va bene, spegnilo dalle impostazioni):
 
 - **si scarica solo se si condivide**: gli altri utenti vedono la tua cartella `media/musica`, in sola lettura (nessuno può cambiare o cancellare niente). L'upload è limitato (4 persone alla volta, 1 MB/s) per non occupare la connessione di casa;
 - **il tuo indirizzo IP è visibile** agli altri utenti, come con i torrent. Molta della musica condivisa è protetta dal diritto d'autore: cosa scaricare lo decidi tu;
