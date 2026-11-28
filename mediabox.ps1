@@ -35,6 +35,7 @@ Uso: mediabox <comando>
   restore <file>     ripristina un backup
   remote             installa Tailscale per usare mediabox da fuori casa
   indirizzi          mostra gli indirizzi da aprire nel browser
+  dischi             cerca i dischi collegati (anche USB) e mostra lo spazio libero
 "@ | Write-Host
 }
 
@@ -170,11 +171,19 @@ switch ($Comando.ToLower()) {
             if ((Test-Path (Join-Path $script:MediaboxDir ".da-applicare")) -or (Test-Path (Join-Path $script:MediaboxDir ".da-aggiornare"))) {
                 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:MediaboxDir "mediabox.ps1") applica-impostazioni
             }
-            Start-Sleep -Seconds 5
+            # "Cerca i dischi" nella pagina: rilegge i dischi collegati, senza riavviare nulla
+            Rispondi-RichiestaDischi
+            Start-Sleep -Seconds 2
         }
+    }
+    "dischi" {
+        Controlla-Installazione; Mostra-Dischi
+        Write-Host ""
+        Scrivi-Info "Nel browser li trovi in $(Indirizzo-Principale)/impostazioni/ (Spazio)"
     }
     "impostazioni" {
         Controlla-Installazione; Costruisci-Configuratore
+        Scrivi-Dischi
         Scrivi-Info "Le stesse scelte le trovi anche nel browser: $(Indirizzo-Principale)/impostazioni/"
         $cartellaPrima = Leggi-Env "MEDIA_DIR" $script:EnvFile
         $esito = Mostra-MenuImpostazioni

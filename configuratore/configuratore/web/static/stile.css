@@ -162,6 +162,8 @@ body.in-impostazioni .passo h1 { font-size: 1.6rem; }
 .disco-testo { flex: 1; min-width: 0; display: grid; gap: .35rem; }
 .disco-testo code { justify-self: start; }
 .disco-testo small { color: var(--tenue); }
+.cerca-dischi { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-top: .9rem; }
+.cerca-dischi small { color: var(--tenue); }
 .consigliato { font-style: normal; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; background: var(--verde); color: var(--su-verde); padding: .1rem .5rem; border-radius: 6px; margin-left: .4rem; vertical-align: middle; }
 .barra-disco, .barra { display: block; height: 8px; border-radius: 4px; background: var(--pannello-2); overflow: hidden; }
 .barra-disco > span, .barra > span { display: block; height: 100%; background: var(--accento); border-radius: 4px; transition: width .4s; }

@@ -219,7 +219,27 @@ SupplementaryGroups=docker
 ExecStartPre=+$MEDIABOX_DIR/mediabox prepara-cartella
 ExecStart=$MEDIABOX_DIR/mediabox applica-impostazioni
 UNIT
+  # "Cerca i dischi" nella pagina: rilegge i dischi collegati, senza riavviare nulla
+  sudo tee /etc/systemd/system/mediabox-dischi.path >/dev/null <<UNIT
+[Unit]
+Description=mediabox: guarda se la pagina chiede di rileggere i dischi
+
+[Path]
+PathExists=$MEDIABOX_DIR/.dischi-da-leggere
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  sudo tee /etc/systemd/system/mediabox-dischi.service >/dev/null <<UNIT
+[Unit]
+Description=mediabox: rilegge i dischi collegati e il loro spazio
+
+[Service]
+Type=oneshot
+User=$(id -un)
+ExecStart=$MEDIABOX_DIR/mediabox leggi-dischi
+UNIT
   sudo systemctl daemon-reload
-  sudo systemctl enable --now mediabox-impostazioni.path >/dev/null 2>&1
+  sudo systemctl enable --now mediabox-impostazioni.path mediabox-dischi.path >/dev/null 2>&1
   ok "Impostazioni dal browser pronte: $(indirizzo_principale)/impostazioni/"
 }

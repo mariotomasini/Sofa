@@ -234,11 +234,14 @@ function Con-Registro([scriptblock]$Blocco) {
 
 # I dischi da proporre per i media, con lo spazio libero
 function Scrivi-Dischi {
-    $dischi = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Sort-Object FreeSpace -Descending)
+    # 3 = dischi fissi (anche quelli USB esterni), 2 = chiavette e schede: si vedono tutti, con lo spazio
+    $dischi = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=2 OR DriveType=3" |
+        Where-Object { $_.Size -gt 1GB } | Sort-Object FreeSpace -Descending)
     $migliore = $dischi | Select-Object -First 1
     $elenco = foreach ($d in $dischi) {
         $percorso = if ($d.DeviceID -eq "C:") { "C:/Mediabox/dati" } else { "$($d.DeviceID)/Mediabox" }
         $nome = if ($d.VolumeName) { "Disco $($d.DeviceID) ($($d.VolumeName))" } else { "Disco $($d.DeviceID)" }
+        if ($d.DriveType -eq 2) { $nome = "$nome (USB)" }
         [ordered]@{
             percorso = $percorso; nome = $nome
             libero_gb = [math]::Round($d.FreeSpace / 1GB); totale_gb = [math]::Round($d.Size / 1GB)
@@ -246,7 +249,28 @@ function Scrivi-Dischi {
         }
     }
     $json = ConvertTo-Json -InputObject @($elenco) -Depth 3
-    [System.IO.File]::WriteAllText((Join-Path $script:MediaboxDir "dischi.json"), $json, $Utf8SenzaBom)
+    # prima un file nuovo, poi lo scambio: la pagina non legge mai un file a metà
+    $file = Join-Path $script:MediaboxDir "dischi.json"
+    [System.IO.File]::WriteAllText("$file.nuovo", $json, $Utf8SenzaBom)
+    Move-Item -LiteralPath "$file.nuovo" -Destination $file -Force
+}
+
+# La pagina nel browser chiede di rileggere i dischi creando questo file
+function Rispondi-RichiestaDischi {
+    $richiesta = Join-Path $script:MediaboxDir ".dischi-da-leggere"
+    if (-not (Test-Path $richiesta)) { return }
+    Remove-Item $richiesta -Force -ErrorAction SilentlyContinue
+    try { Scrivi-Dischi } catch { }
+}
+
+# "mediabox dischi": rilegge i dischi e li mostra
+function Mostra-Dischi {
+    Scrivi-Dischi
+    Scrivi-Titolo "Dischi per film e musica"
+    $elenco = @(Get-Content (Join-Path $script:MediaboxDir "dischi.json") -Raw | ConvertFrom-Json)
+    foreach ($d in $elenco) {
+        Write-Host "  $($d.nome): $($d.libero_gb) GB liberi su $($d.totale_gb) GB  ->  $($d.percorso)"
+    }
 }
 
 function Avvia-ProceduraWeb {
@@ -277,6 +301,7 @@ function Attendi-ProceduraWeb {
             Scrivi-Avviso "La pagina di configurazione si è chiusa: la riapro."
             Avvia-ProceduraWeb
         }
+        Rispondi-RichiestaDischi
         Start-Sleep -Seconds 2
     }
     Remove-Item $flag -Force

@@ -7,6 +7,7 @@ Uscita: 0 = scelte salvate, 3 = nessuna modifica.
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 from pathlib import Path
@@ -87,6 +88,16 @@ def percorso_valido(testo: str, windows: bool) -> str | None:
     return percorso if percorso.startswith("/") and len(percorso) > 1 and "\n" not in percorso else None
 
 
+def _dischi(cartella: Path, windows: bool) -> list[dict]:
+    """I dischi trovati sul PC (dischi.json, riscritto da "mediabox impostazioni" prima del menu)."""
+    try:
+        elenco = json.loads((cartella / "dischi.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    elenco = [elenco] if isinstance(elenco, dict) else elenco
+    return [d for d in elenco if isinstance(d, dict) and percorso_valido(str(d.get("percorso", "")), windows)]
+
+
 def _stampa(scelte: dict[str, str], prima_volta: bool) -> None:
     print()
     if prima_volta:
@@ -140,7 +151,14 @@ def menu(cartella: Path, prima_volta: bool = False) -> int:
             scelte["NTFY_TOPIC"] = re.sub(r"[^A-Za-z0-9_-]", "", testo)
         elif risposta == "c":
             esempio = "D:\\Mediabox" if windows else "/mnt/disco/mediabox"
-            nuovo = percorso_valido(input(f"  ? Nuova cartella (es. {esempio}): "), windows)
+            dischi = _dischi(cartella, windows)
+            for i, d in enumerate(dischi, 1):
+                spazio = f" — {d['libero_gb']} GB liberi su {d['totale_gb']} GB" if d.get("totale_gb") else ""
+                print(f"     {i}. {d['nome']}{spazio}\n        {d['percorso']}")
+            scritto = input(f"  ? Numero del disco, oppure la cartella (es. {esempio}): ").strip()
+            if scritto.isdigit() and 1 <= int(scritto) <= len(dischi):
+                scritto = dischi[int(scritto) - 1]["percorso"]
+            nuovo = percorso_valido(scritto, windows)
             if nuovo:
                 scelte["MEDIA_DIR"] = nuovo
                 if not prima_volta and originali.get("MEDIA_DIR") and nuovo != originali.get("MEDIA_DIR"):

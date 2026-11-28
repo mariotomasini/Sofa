@@ -163,19 +163,62 @@ con_registro() {
   return "$esito"
 }
 
-# I dischi da proporre per i media: quello di sistema e quelli molto capienti
+# Testo sicuro dentro le virgolette del JSON
+_json_testo() { local t="${1//\\/\\\\}"; t="${t//\"/\\\"}"; printf '%s' "${t//$'\t'/ }"; }
+
+# I dischi da proporre per i media, con lo spazio: quello di sistema e tutti gli altri montati,
+# anche le chiavette e i dischi USB (che Ubuntu monta in /media/<utente>/<nome>).
+# Si rifà ogni volta che la pagina lo chiede: un disco attaccato dopo compare subito.
 scrivi_dischi() {
-  local file="$MEDIABOX_DIR/dischi.json" libero_root totale_root
-  read -r totale_root libero_root < <(df -P -B1G / | awk 'NR==2 {print $2, $4}')
-  {
-    printf '[{"percorso": "/srv/mediabox/dati", "nome": "Disco del sistema", "libero_gb": %s, "totale_gb": %s}' \
-      "$libero_root" "$totale_root"
-    df -P -B1G -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null \
-      | awk -v root="$libero_root" 'NR>1 && $6 != "/" && $6 !~ "^/(boot|snap|run|dev|sys|proc|var/lib/docker)" && $4 >= 20 \
-          {gsub(/"/, "", $6); printf ", {\"percorso\": \"%s/mediabox\", \"nome\": \"Disco %s\", \"libero_gb\": %s, \"totale_gb\": %s, \"consigliato\": %s}", \
-           $6, $6, $4, $2, ($4 > 2 * root ? "true" : "false")}'
-    printf ']\n'
-  } > "$file"
+  local file="$MEDIABOX_DIR/dischi.json" libero_root totale_root dev_root
+  local sorgente totale libero punto etichetta nome visti="" separa=", " righe=""
+  read -r dev_root totale_root libero_root < <(df -P -B1G / | awk 'NR==2 {print $1, $2, $4}')
+  righe="{\"percorso\": \"/srv/mediabox/dati\", \"nome\": \"Disco del sistema\", \"libero_gb\": $libero_root, \"totale_gb\": $totale_root}"
+  # --output con il punto di montaggio in fondo: così funzionano anche i nomi con gli spazi
+  while read -r sorgente totale libero punto; do
+    [[ -n "$punto" && "$punto" != "/" && "$sorgente" == /dev/* && "$sorgente" != "$dev_root" ]] || continue
+    [[ "$punto" =~ ^/(boot|snap|run/(user|snapd|docker)|dev|sys|proc|var/lib/docker|efi)(/|$) ]] && continue
+    [[ "$totale" -ge 2 ]] || continue
+    # lo stesso disco montato in due posti si propone una volta sola
+    [[ "$visti" == *"|$sorgente|"* ]] && continue
+    visti+="|$sorgente|"
+    etichetta="$(lsblk -no LABEL "$sorgente" 2>/dev/null | head -n1)"
+    nome="Disco ${etichetta:-$(basename "$punto")}"
+    [[ "$(lsblk -no HOTPLUG "$sorgente" 2>/dev/null | head -n1 | tr -d ' ')" == "1" ]] && nome="$nome (USB)"
+    righe+="$separa{\"percorso\": \"$(_json_testo "${punto%/}/mediabox")\", \"nome\": \"$(_json_testo "$nome")\", \"libero_gb\": $libero, \"totale_gb\": $totale, \"consigliato\": $([[ "$libero" -gt $((2 * libero_root)) && "$libero" -ge 20 ]] && echo true || echo false)}"
+  done < <(df -B1G --output=source,size,avail,target -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null \
+             | awk 'NR>1 {gsub(/G/, "", $2); gsub(/G/, "", $3); print}')
+  # prima un file nuovo, poi lo scambio: la pagina non legge mai un file a metà
+  printf '[%s]\n' "$righe" > "$file.nuovo" && mv -f "$file.nuovo" "$file"
+}
+
+# Dischi attaccati ma non ancora montati (es. chiavetta su Ubuntu Server): solo per avvisare
+dischi_non_montati() {
+  lsblk -rno PATH,FSTYPE,MOUNTPOINT,HOTPLUG,SIZE 2>/dev/null \
+    | awk '$2 != "" && $2 != "swap" && $2 != "LVM2_member" && $2 != "crypto_LUKS" && $3 == "" && $4 == "1" {print $1 " (" $5 ")"}'
+}
+
+# "mediabox dischi": rilegge i dischi e li mostra
+mostra_dischi() {
+  scrivi_dischi
+  titolo "Dischi per film e musica"
+  sed 's/}, {/}\n{/g; s/^\[//; s/\]$//' "$MEDIABOX_DIR/dischi.json" \
+    | sed -E 's/.*"percorso": "([^"]*)", "nome": "([^"]*)", "libero_gb": ([0-9]+), "totale_gb": ([0-9]+).*/  \2: \3 GB liberi su \4 GB  →  \1/'
+  local fermi
+  fermi="$(dischi_non_montati)"
+  if [[ -n "$fermi" ]]; then
+    echo
+    avviso "Collegato ma non ancora aperto da Linux: $fermi"
+    echo "  Per usarlo: sudo mkdir -p /mnt/usb && sudo mount <disco> /mnt/usb  (poi \"mediabox dischi\")"
+  fi
+}
+
+# La pagina nel browser chiede di rileggere i dischi creando questo file
+DISCHI_RICHIESTA=".dischi-da-leggere"
+rispondi_richiesta_dischi() {
+  [[ -f "$MEDIABOX_DIR/$DISCHI_RICHIESTA" ]] || return 0
+  rm -f "$MEDIABOX_DIR/$DISCHI_RICHIESTA"
+  scrivi_dischi
 }
 
 avvia_procedura_web() {
@@ -204,6 +247,7 @@ attendi_procedura_web() {
       avviso "La pagina di configurazione si è chiusa: la riapro."
       avvia_procedura_web
     fi
+    rispondi_richiesta_dischi
     sleep 2
   done
   rm -f "$flag"

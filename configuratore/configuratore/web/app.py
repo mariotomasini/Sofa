@@ -76,6 +76,9 @@ def crea_app(cartella: Path = CARTELLA_MEDIABOX) -> FastAPI:
     def errore(exc: p.DatiNonValidi, stato: int = 400) -> JSONResponse:
         return JSONResponse({"errore": str(exc), "campo": exc.campo}, status_code=stato)
 
+    def non_connesso() -> JSONResponse:
+        return JSONResponse({"errore": "Accedi di nuovo con la password di amministrazione."}, status_code=401)
+
     def stato_pagina(request: Request) -> dict:
         v = p.valori(cartella)
         a = p.avanzamento(cartella)
@@ -182,6 +185,22 @@ def crea_app(cartella: Path = CARTELLA_MEDIABOX) -> FastAPI:
             return {"ok": True, "cambiato": False, "messaggio": "Non hai cambiato nulla: non salvo e non rifaccio niente."}
         return {"ok": True, "cambiato": True, "cosa": cambiato}
 
+    @app.post(f"{BASE}/api/dischi")
+    async def rileggi_dischi(request: Request):
+        """Rilegge i dischi collegati (es. una chiavetta appena attaccata), senza riavviare nulla."""
+        if p.configurato(cartella) and not connesso(request):
+            return non_connesso()
+        import asyncio
+
+        prima = p.richiedi_dischi(cartella)
+        riletti = False
+        for _ in range(40):  # il PC risponde in un paio di secondi
+            await asyncio.sleep(0.25)
+            if p.dischi_riletti(cartella, prima):
+                riletti = True
+                break
+        return {"riletti": riletti, "dischi": p.dischi(cartella, p.valori(cartella))}
+
     @app.get(f"{BASE}/api/tailscale")
     async def api_tailscale(request: Request):
         if not connesso(request):
@@ -191,8 +210,6 @@ def crea_app(cartella: Path = CARTELLA_MEDIABOX) -> FastAPI:
         return await run_in_threadpool(p.stato_tailscale, p.valori(cartella))
 
     # --- aggiornamenti ---------------------------------------------------------------------------
-    def non_connesso() -> JSONResponse:
-        return JSONResponse({"errore": "Accedi di nuovo con la password di amministrazione."}, status_code=401)
 
     @app.get(f"{BASE}/api/aggiornamento")
     async def stato_aggiornamento(request: Request):

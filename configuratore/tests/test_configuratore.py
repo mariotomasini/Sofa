@@ -272,6 +272,22 @@ def test_menu_impostazioni(cartella, monkeypatch, capsys):
     assert valori["TMDB_API_KEY"] == "abc"
 
 
+def test_menu_cartella_scelta_dal_numero_del_disco(cartella, monkeypatch, capsys):
+    import json
+
+    from configuratore.menu import menu
+
+    (cartella / "dischi.json").write_text(json.dumps([
+        {"percorso": "/srv/mediabox/dati", "nome": "Disco del sistema", "libero_gb": 80, "totale_gb": 240},
+        {"percorso": "/media/io/Chiavetta/mediabox", "nome": "Disco Chiavetta (USB)", "libero_gb": 57, "totale_gb": 58},
+    ]))
+    risposte = iter(["c", "2", "s"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(risposte))
+    assert menu(cartella) == 0
+    assert leggi_env(cartella / ".env")["MEDIA_DIR"] == "/media/io/Chiavetta/mediabox"
+    assert "57 GB liberi su 58 GB" in capsys.readouterr().out
+
+
 def test_menu_esci_senza_modifiche(cartella, monkeypatch):
     from configuratore.menu import NESSUNA_MODIFICA, menu
 

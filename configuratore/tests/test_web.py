@@ -328,3 +328,49 @@ def test_stato_tailscale(tmp_path):
         "User": {"1": {"LoginName": "io@example.com"}}}))
     assert collegato == {"stato": "collegato", "ip": "100.101.1.2", "indirizzo": "http://100.101.1.2",
                          "nome": "mediabox.tail1.ts.net", "account": "io@example.com", "scade": "2027-05-20"}
+
+
+def test_rileggi_dischi_chiavetta_attaccata_dopo(cartella):
+    """La pagina chiede al PC di rileggere i dischi: una chiavetta attaccata dopo compare subito."""
+    import threading
+    import time
+
+    client = TestClient(crea_app(cartella))
+
+    def pc_che_risponde():
+        richiesta = cartella / p.RICHIESTA_DISCHI
+        for _ in range(100):
+            if richiesta.exists():
+                time.sleep(0.05)
+                elenco = json.loads((cartella / "dischi.json").read_text())
+                elenco.append({"percorso": "/media/io/Chiavetta/mediabox", "nome": "Disco Chiavetta (USB)",
+                               "libero_gb": 57, "totale_gb": 58})
+                (cartella / "dischi.json").write_text(json.dumps(elenco))
+                richiesta.unlink()
+                return
+            time.sleep(0.05)
+
+    pc = threading.Thread(target=pc_che_risponde)
+    pc.start()
+    r = client.post("/impostazioni/api/dischi", json={})
+    pc.join()
+    assert r.status_code == 200 and r.json()["riletti"]
+    assert "/media/io/Chiavetta/mediabox" in [d["percorso"] for d in r.json()["dischi"]]
+
+
+def test_rileggi_dischi_pc_che_non_risponde(cartella, monkeypatch):
+    import asyncio
+
+    async def subito(_):
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", subito)
+    r = TestClient(crea_app(cartella)).post("/impostazioni/api/dischi", json={})
+    assert r.status_code == 200 and not r.json()["riletti"] and len(r.json()["dischi"]) == 2
+
+
+def test_rileggi_dischi_dopo_installazione_serve_accesso(cartella):
+    p.salva_installazione(cartella, dati_validi())
+    r = TestClient(crea_app(cartella)).post("/impostazioni/api/dischi", json={})
+    assert r.status_code == 401
+    assert not (cartella / p.RICHIESTA_DISCHI).exists()
