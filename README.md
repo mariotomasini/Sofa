@@ -148,6 +148,7 @@ Apri **http://mediabox.local** dal browser di un PC o di un telefono collegato a
 | Prowlarr | `/prowlarr` | sì |
 | Sonarr *(serie e anime)* | `/sonarr` | sì |
 | Lidarr *(musica)* | `/lidarr` | sì |
+| Soulseek *(slskd: musica dagli utenti di Soulseek)* | `/soulseek` | sì |
 | Navidrome *(musica nelle app)* | `/navidrome` | il suo accesso: admin e la password di mediabox |
 | Bazarr *(sottotitoli)* | `/bazarr` | sì |
 | Beszel *(grafici del PC)* | `/beszel` | il suo accesso: admin@mediabox.local |
@@ -346,6 +347,24 @@ La libreria **Musica** di Jellyfin c'è sempre: copia i tuoi album in `media/mus
 
 Per scaricare e ordinare musica in automatico attiva **Lidarr** (voce 3): cerchi un artista, scegli gli album e Lidarr li mette in `Artista/Album (Anno)/`.
 
+#### Scaricare da Soulseek
+
+**Soulseek** è una rete di persone che condividono la loro musica: c'è tantissimo, anche il singolo brano, album rari e versioni che sugli indexer mancano. È acceso di base (si spegne dalle impostazioni, *Musica da Soulseek*): mediabox accende **slskd**, il programma che si collega alla rete, e da lì in poi **Soulseek è la prima fonte della musica** in Cerca, per i brani, gli album, le playlist importate e le scoperte della settimana.
+
+Come funziona quando premi *Scarica*:
+
+1. Cerca chiede a Soulseek chi ha quel brano (o la cartella di quell'album, con circa il numero giusto di brani) e sceglie l'utente migliore: posto libero, coda corta, connessione veloce, MP3 di buona qualità o FLAC. Le versioni *live*, *remix* e simili si scartano, a meno che non le cerchi tu;
+2. per un brano si scarica solo quel file, non l'album intero. I file arrivano in `downloads/soulseek` e, finiti, Cerca li sposta in `media/musica/Artista/Album/`, dove li trovano Jellyfin e Navidrome;
+3. se quell'utente non manda niente per mezz'ora, o il download si interrompe, Cerca prova da solo **un altro utente** (fino a tre), e poi gli **indexer di Prowlarr**, come prima. Nella pagina Download vedi da chi arriva e a che posto sei in coda.
+
+Da sapere (se non ti va bene, spegnilo dalle impostazioni):
+
+- **si scarica solo se si condivide**: gli altri utenti vedono la tua cartella `media/musica`, in sola lettura (nessuno può cambiare o cancellare niente). L'upload è limitato (4 persone alla volta, 1 MB/s) per non occupare la connessione di casa;
+- **il tuo indirizzo IP è visibile** agli altri utenti, come con i torrent. Molta della musica condivisa è protetta dal diritto d'autore: cosa scaricare lo decidi tu;
+- **l'account Soulseek si crea da solo**: nome utente `mediabox-…` e password casuale, scritti nel file `.env` (`SOULSEEK_UTENTE`, `SOULSEEK_PASSWORD`). Se ne hai già uno, scrivili lì e rilancia `mediabox configura`;
+- **senza aprire porte sul router** funziona lo stesso. Se apri la porta `50300` (TCP) verso il PC di mediabox, alcuni download in più riescono;
+- la pagina di slskd è in `http://mediabox.local/soulseek` (utente e password di amministrazione): da lì vedi i download, le ricerche e chi sta scaricando da te. slskd usa circa 200 MB di memoria.
+
 #### Ascoltare dal telefono: Navidrome
 
 Jellyfin è fatto soprattutto per i video. Per la musica mediabox accende anche **Navidrome**: legge la stessa cartella `media/musica` (quello che copi tu e quello che scarica Lidarr o Cerca) e funziona con le app musicali migliori, anche **offline**, **fuori casa** (con Tailscale) e **in auto** (CarPlay, Android Auto).
@@ -377,9 +396,9 @@ In Cerca, pagina **Musica → Importa la tua musica** (`/musica/importa`).
 
 1. dal browser esporta le playlist in **CSV** con **TuneMyMusic** o **Soundiiz** (dall'iPhone Apple non lo permette): origine *Apple Music*, destinazione *File → CSV*. Per i preferiti esporta la playlist **Brani preferiti**;
 2. carica i file nella pagina. Le playlist vanno all'utente con cui sei entrato in Cerca: ognuno di casa importa le sue;
-3. i brani che hai già vanno subito nella playlist con lo stesso nome in Navidrome; gli altri Cerca li cerca su Deezer e li scarica dai tuoi indexer, tre alla volta. Man mano che arrivano entrano nella playlist; quelli di *Brani preferiti* diventano i tuoi preferiti. A fine lavoro ricevi un avviso (ntfy), con i brani non trovati elencati nella pagina e il tasto per riprovarli.
+3. i brani che hai già vanno subito nella playlist con lo stesso nome in Navidrome; gli altri Cerca li cerca su Deezer e li scarica da Soulseek (se è acceso) o dai tuoi indexer, tre alla volta. Man mano che arrivano entrano nella playlist; quelli di *Brani preferiti* diventano i tuoi preferiti. A fine lavoro ricevi un avviso (ntfy), con i brani non trovati elencati nella pagina e il tasto per riprovarli.
 
-Con molti brani ci vogliono ore. Quanti se ne trovano dipende dagli indexer musicali che hai in Prowlarr. Se cambi la password del tuo utente in Navidrome, Cerca non riesce più a creare le tue playlist: la pagina te lo dice.
+Con molti brani ci vogliono ore. Quanti se ne trovano dipende da Soulseek (se è acceso: di solito quasi tutti) e dagli indexer musicali che hai in Prowlarr. Se cambi la password del tuo utente in Navidrome, Cerca non riesce più a creare le tue playlist: la pagina te lo dice.
 
 La musica che c'è già compare dopo la prima scansione, in pochi minuti; quella nuova appena arriva (al più tardi entro un'ora). Navidrome è leggero (circa 50 MB di memoria): se non ti serve, spegnilo dalle impostazioni (*Musica nelle app per telefono*).
 

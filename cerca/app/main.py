@@ -70,6 +70,7 @@ from .rete import ErroreServizio, non_raggiungibile, nuovo_client, scarica_torre
 from .scoperte import Scoperte
 from .sentinella import Sentinella, ultimo_blocco
 from .serie import Serie, e_anime
+from .soulseek import Soulseek
 from .stato import ControlloDisco
 from .streamingcommunity import StreamingCommunity
 from .streamingcommunity import id_puntata as id_puntata_sc
@@ -134,7 +135,10 @@ class Servizi:
             self.download.risolutori[fonte] = self._link_diretto
         self.musica = Musica(config, self.archivio, client, self.jellyfin)
         self.deezer = Deezer(self.archivio, client)
-        self.scarica_musica = ScaricaMusica(config, self.deezer, self.prowlarr, self.download)
+        self.soulseek = Soulseek(config, client)
+        self.download.soulseek = self.soulseek
+        self.scarica_musica = ScaricaMusica(config, self.deezer, self.prowlarr, self.download, self.soulseek)
+        self.download.ripiego_musica = self.scarica_musica.ripiego
         self.importa_musica = ImportaMusica(config, self.archivio, client, self.deezer, self.scarica_musica,
                                             self.avvisami.notifica)
         self.scoperte = Scoperte(config, self.archivio, client, self.jellyfin, self.musica, self.deezer,

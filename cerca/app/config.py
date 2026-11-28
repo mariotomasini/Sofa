@@ -48,6 +48,8 @@ class Config:
     jellyfin_url: str = field(default_factory=lambda: _env("JELLYFIN_URL", "http://jellyfin:8096/jellyfin"))
     lidarr_url: str = field(default_factory=lambda: _env("LIDARR_URL"))
     lidarr_chiave: str = field(default_factory=lambda: _env("LIDARR_API_KEY"))
+    # Soulseek (slskd): la prima fonte della musica (vuoto = spento)
+    soulseek_url: str = field(default_factory=lambda: _env("SOULSEEK_URL").rstrip("/"))
     # Navidrome: la musica nelle app per telefono (vuoto = spento)
     navidrome_url: str = field(default_factory=lambda: _env("NAVIDROME_URL"))
     lingue_audio: tuple[str, ...] = field(default_factory=lambda: tuple(

@@ -24,6 +24,7 @@ MEMORIA_MB = {
     "WITH_BAZARR": 200,
     "WITH_BESZEL": 100,
     "WITH_NAVIDROME": 50,
+    "WITH_SOULSEEK": 200,
     "WITH_IMMICH": 2000,
     "WITH_TGARR": 600,
 }
@@ -31,6 +32,7 @@ MEMORIA_MB = {
 DA_SPEGNERE = {
     "WITH_FLARESOLVERR": "Aiuto per i siti protetti (FlareSolverr)",
     "WITH_LIDARR": "Musica da scaricare (Lidarr)",
+    "WITH_SOULSEEK": "Musica da Soulseek (slskd)",
     "WITH_BAZARR": "Sottotitoli automatici (Bazarr)",
     "WITH_BESZEL": "Grafici del PC (Beszel)",
     "WITH_TGARR": "Telegram come fonte (tgarr)",

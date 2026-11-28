@@ -99,6 +99,9 @@ async def controlla(config: Config, client: httpx.AsyncClient) -> dict:
     if config.lidarr_url:
         prove.append(_prova(client, "Lidarr", "musica da scaricare", f"{config.lidarr_url}/api/v1/system/status",
                             servizio="lidarr", intestazioni={"X-Api-Key": config.lidarr_chiave}))
+    if config.soulseek_url:
+        prove.append(_prova(client, "Soulseek (slskd)", "musica dagli utenti di Soulseek, la prima fonte della musica",
+                            f"{config.soulseek_url}/api/v0/application", servizio="slskd"))
     if config.navidrome_url:
         prove.append(_prova(client, "Navidrome", "musica nelle app per telefono (Amperfy, Symfonium)",
                             f"{config.navidrome_url}/ping", servizio="navidrome"))

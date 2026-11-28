@@ -38,7 +38,8 @@ ESITO = "generato/esito.json"
 
 # Come raggruppare le voci nella pagina
 GRUPPI = {
-    "WITH_SONARR": "guardi", "WITH_ANIME": "guardi", "WITH_LIDARR": "guardi", "WITH_NAVIDROME": "guardi",
+    "WITH_SONARR": "guardi", "WITH_ANIME": "guardi", "WITH_LIDARR": "guardi", "WITH_SOULSEEK": "guardi",
+    "WITH_NAVIDROME": "guardi",
     "WITH_IMMICH": "guardi",
     "WITH_BAZARR": "guardi", "WITH_TGARR": "guardi",
     "AGGIORNAMENTI_AUTOMATICI": "pc", "WITH_BESZEL": "pc", "WITH_FLARESOLVERR": "pc",
@@ -48,6 +49,9 @@ TITOLI_VOCI = {
     "WITH_ANIME": ("Anime", "Libreria separata in Jellyfin, con la numerazione degli episodi degli anime."),
     "WITH_LIDARR": ("Musica da scaricare",
                     "Lidarr cerca gli album e li ordina per artista. La musica che hai già si ascolta comunque."),
+    "WITH_SOULSEEK": ("Musica da Soulseek",
+                      "La prima fonte della musica in Cerca, anche per il singolo brano. Per scaricare condivide "
+                      "la tua musica (in sola lettura) con gli altri utenti, che vedono il tuo indirizzo IP."),
     "WITH_NAVIDROME": ("Musica nelle app per telefono",
                        "Navidrome: la tua musica in Amperfy (iPhone), Symfonium (Android) e Feishin, anche offline."),
     "WITH_IMMICH": ("Foto dei telefoni",
