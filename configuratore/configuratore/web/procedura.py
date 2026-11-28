@@ -16,6 +16,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import time
@@ -149,11 +150,66 @@ def windows(v: dict[str, str]) -> bool:
     return v.get("PIATTAFORMA", "linux").lower() == "windows"
 
 
-def dischi(cartella: Path, v: dict[str, str]) -> list[dict]:
-    """Le cartelle proposte per film e musica. Senza dischi.json resta quella predefinita."""
-    elenco = []
+HOST = Path("/host")  # su Linux la pagina vede i dischi del PC qui (sola lettura, anche quelli attaccati dopo)
+ESCLUSI = re.compile(r"^/(boot|snap|run/(user|snapd|docker)|dev|sys|proc|var/lib/docker|efi)(/|$)")
+GB = 1024 ** 3
+
+
+def _decodifica(campo: str) -> str:
+    """In /proc/self/mountinfo spazi e simili sono scritti in ottale (\\040)."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), campo)
+
+
+def dischi_dal_vivo(radice: Path = HOST, mountinfo: Path = Path("/proc/self/mountinfo")) -> list[dict]:
+    """I dischi montati sul PC adesso, con lo spazio libero. [] se la pagina non vede il PC (es. Windows)."""
     try:
-        elenco = json.loads((cartella / DISCHI).read_text(encoding="utf-8"))
+        righe = mountinfo.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    base = str(radice)
+    trovati: dict[str, dict] = {}
+    sistema = None
+    for riga in righe:
+        parti = riga.split()
+        if " - " not in riga or len(parti) < 10:
+            continue
+        dopo = riga.split(" - ", 1)[1].split()
+        punto, sorgente = _decodifica(parti[4]), _decodifica(dopo[1]) if len(dopo) > 1 else ""
+        if punto != base and not punto.startswith(base + "/"):
+            continue
+        sul_pc = punto[len(base):] or "/"
+        if not sorgente.startswith("/dev/") or ESCLUSI.match(sul_pc):
+            continue
+        try:
+            st = os.statvfs(punto)
+        except OSError:
+            continue
+        totale, libero = st.f_blocks * st.f_frsize // GB, st.f_bavail * st.f_frsize // GB
+        if sul_pc == "/":
+            sistema = {"percorso": "/srv/mediabox/dati", "nome": "Disco del sistema",
+                       "libero_gb": libero, "totale_gb": totale, "sorgente": sorgente}
+            continue
+        if totale < 2 or sorgente in trovati:
+            continue
+        usb = sul_pc.startswith(("/media/", "/run/media/"))
+        trovati[sorgente] = {"percorso": sul_pc.rstrip("/") + "/mediabox",
+                             "nome": f"Disco {Path(sul_pc).name}" + (" (USB)" if usb else ""),
+                             "libero_gb": libero, "totale_gb": totale}
+    if sistema is None:
+        return []
+    trovati.pop(sistema.pop("sorgente"), None)
+    altri = list(trovati.values())
+    for d in altri:
+        d["consigliato"] = d["libero_gb"] >= 20 and d["libero_gb"] > 2 * sistema["libero_gb"]
+    return [sistema, *altri]
+
+
+def dischi(cartella: Path, v: dict[str, str]) -> list[dict]:
+    """Le cartelle proposte per film e musica: lette dal vivo se si può, se no da dischi.json."""
+    elenco: list | dict = dischi_dal_vivo() if not windows(v) else []
+    try:
+        if not elenco:
+            elenco = json.loads((cartella / DISCHI).read_text(encoding="utf-8"))
         if isinstance(elenco, dict):  # ConvertTo-Json con un solo disco
             elenco = [elenco]
     except (OSError, ValueError):

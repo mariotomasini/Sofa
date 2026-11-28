@@ -382,3 +382,36 @@ def test_avviso_disco_scollegato(cartella):
     (cartella / p.DISCO_SCOLLEGATO).write_text("2026-11-28T21:05:00")
     pagina = client.get("/impostazioni/").text
     assert "Il disco di film e musica non è collegato" in pagina and "28/11 alle 21:05" in pagina
+
+
+def test_dischi_dal_vivo_vede_la_chiavetta(tmp_path):
+    """La pagina legge i dischi montati sul PC (anche una chiavetta attaccata dopo), con lo spazio."""
+    host = tmp_path / "host"
+    chiavetta = host / "media" / "mario" / "Chiavetta Rossa"
+    for d in (chiavetta, host / "boot" / "efi"):
+        d.mkdir(parents=True)
+    h = str(host).replace(" ", "\\040")
+    k = str(chiavetta).replace(" ", "\\040")
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        f"1 0 8:2 / {h} ro,relatime - ext4 /dev/sda2 ro\n"
+        f"2 1 8:1 / {h}/boot/efi ro - vfat /dev/sda1 ro\n"
+        f"3 1 8:17 / {k} ro - exfat /dev/sdb1 ro\n"
+        f"4 1 8:17 / {k} ro - exfat /dev/sdb1 ro\n"  # stesso disco due volte
+        f"5 1 0:5 / {h}/run/user/1000 rw - tmpfs tmpfs rw\n"
+        "6 0 0:9 / /mediabox rw - ext4 /dev/sda2 rw\n"
+    )
+    d = p.dischi_dal_vivo(host, mountinfo)
+    assert [x["percorso"] for x in d] == ["/srv/mediabox/dati", "/media/mario/Chiavetta Rossa/mediabox"]
+    assert d[1]["nome"] == "Disco Chiavetta Rossa (USB)" and d[1]["totale_gb"] > 0
+    assert p.dischi_dal_vivo(tmp_path / "manca", tmp_path / "manca") == []
+
+
+def test_cerca_dischi_risponde_subito_se_la_pagina_vede_il_pc(cartella, monkeypatch):
+    vivi = [{"percorso": "/srv/mediabox/dati", "nome": "Disco del sistema", "libero_gb": 74, "totale_gb": 91},
+            {"percorso": "/media/io/Chiavetta/mediabox", "nome": "Disco Chiavetta (USB)", "libero_gb": 57,
+             "totale_gb": 58, "consigliato": False}]
+    monkeypatch.setattr(p, "dischi_dal_vivo", lambda *a: vivi)
+    r = TestClient(crea_app(cartella)).post("/impostazioni/api/dischi", json={})
+    assert r.json()["riletti"] and "/media/io/Chiavetta/mediabox" in [x["percorso"] for x in r.json()["dischi"]]
+    assert not (cartella / p.RICHIESTA_DISCHI).exists()  # niente da chiedere al PC

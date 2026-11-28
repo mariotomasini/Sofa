@@ -252,7 +252,10 @@ function cercaDischi(aMano) {
   cercoDischi = api("/api/dischi", {}).then((r) => {
     disegnaDischi(r.dischi);
     if (aMano) {
-      messaggio("msg-cartella", r.riletti ? `Trovati ${r.dischi.length} dischi.`
+      const soloSistema = r.dischi.length === 1 && !STATO.windows;
+      messaggio("msg-cartella", r.riletti ? (soloSistema
+        ? "Vedo solo il disco del sistema. Se hai attaccato un disco e non compare, il PC non l'ha ancora aperto: sul PC scrivi mediabox dischi"
+        : `Trovati ${r.dischi.length} dischi.`)
         : "Il PC non ha risposto: questa è l'ultima lista che conosco. Sul PC puoi scrivere: mediabox dischi", r.riletti ? "ok" : "errore");
     }
     if (typeof controllaModifiche === "function" && moduloIniziale) controllaModifiche();

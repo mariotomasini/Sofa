@@ -193,6 +193,9 @@ def crea_app(cartella: Path = CARTELLA_MEDIABOX) -> FastAPI:
             return non_connesso()
         import asyncio
 
+        v = p.valori(cartella)
+        if not p.windows(v) and p.dischi_dal_vivo():
+            return {"riletti": True, "dischi": p.dischi(cartella, v)}  # la pagina vede già i dischi del PC
         prima = p.richiedi_dischi(cartella)
         riletti = False
         for _ in range(40):  # il PC risponde in un paio di secondi
