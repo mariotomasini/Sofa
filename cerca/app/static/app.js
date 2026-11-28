@@ -1776,17 +1776,9 @@ function avviaSpazio() {
         html += "<h3>Download abbandonati, tolti sempre</h3><ul class=\"risultati\">" +
           d.abbandonati.map((a) => voce(a.nome, a.dimensione, `fermo da ${a.giorni} giorni, non lo usa nessun download`)).join("") + "</ul>";
       }
-      if (d.pulizia_visti) {
-        html += `<h3>Già visti da più di ${d.giorni} giorni, tolti solo se serve spazio, dal più vecchio</h3>`;
-        html += d.visti.length
-          ? "<ul class=\"risultati\">" + d.visti.map((v) => voce(v.serie ? `${v.serie} – ${v.nome}` : v.nome, v.dimensione,
-              `visto ${v.giorni} giorni fa`)).join("") + "</ul>"
-          : "<p class=\"sottotitolo\">Nessun film o episodio visto da abbastanza tempo</p>";
-      } else {
-        html += '<div class="nota"><p>La pulizia dei film e degli episodi già visti è spenta. Puoi attivarla con ' +
-          '<code>mediabox impostazioni</code>: tocca solo quello che è già stato visto da tempo, mai i preferiti.</p></div>';
-      }
-      if (!d.abbandonati.length && !(d.pulizia_visti && d.visti.length)) {
+      html += '<div class="nota"><p>Film ed episodi, anche già visti, non si cancellano mai da soli: ' +
+        'li elimini tu quando vuoi da <em>Cosa c\'è sul disco</em>, qui sotto.</p></div>';
+      if (!d.abbandonati.length) {
         html = `<p class="stato" style="color:var(--verde)">${iconaAnimata("pronto")}Niente da togliere, tutto in ordine</p>` + html;
       }
       anteprima.innerHTML = html;
@@ -1800,8 +1792,7 @@ function avviaSpazio() {
     } catch (e) { anteprima.innerHTML = htmlErrore(e); registro.innerHTML = ""; }
   }
 
-  // "Libera" si conferma tenendo premuto: toglie i download abbandonati e, se serve spazio e la
-  // pulizia dei visti è attiva, i film ed episodi visti da tempo
+  // "Libera" si conferma tenendo premuto: toglie i download abbandonati (mai film o episodi)
   tieniPremuto(bottone, async () => {
     bottone.disabled = true;
     try { await conAvviso(chiama("/api/pulizia", { method: "POST" }), "Faccio pulizia"); } catch (e) { /* già detto */ }

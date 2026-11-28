@@ -29,7 +29,7 @@ def messaggio_disco(info: dict) -> str:
     gb = info["libero"] / 1024**3
     return (
         f"Il disco dei film è quasi pieno: restano {gb:.0f} GB ({info['libero_percento']:.0f}%). "
-        "Cancella qualche film già visto da Jellyfin, oppure sposta mediabox su un disco più grande "
+        "Elimina qualche film già visto dalla pagina Spazio di Cerca, oppure sposta mediabox su un disco più grande "
         "con \"mediabox impostazioni\"."
     )
 

@@ -134,7 +134,7 @@ class Servizi:
                                             self.avvisami.notifica)
         self.scoperte = Scoperte(config, self.archivio, client, self.jellyfin, self.musica, self.deezer,
                                  self.importa_musica)
-        self.pulizia = Pulizia(config, self.archivio, client, self.qbit, self.jellyfin, self.avvisami)
+        self.pulizia = Pulizia(config, self.archivio, self.qbit, self.avvisami)
         self.disco = ControlloDisco(config, self.archivio, self.avvisami, self.pulizia)
         self.libreria = Libreria(config, self.archivio, client, self.qbit, self.jellyfin, self.download, self.serie)
         self.foto_profili = FotoProfili(self.archivio, client, self.jellyfin)

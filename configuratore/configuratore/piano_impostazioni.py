@@ -45,7 +45,6 @@ SERVIZI: dict[str, tuple[str, ...]] = {
     "UTENTI_CASA": ("jellyfin", "navidrome", "immich"),
     # solo nelle variabili dei servizi (Cerca e altri): basta ricrearli, lo fa Docker
     "TMDB_API_KEY": (),
-    "PULIZIA_VISTI": (),
     "MEDIA_DIR": (),
     # le legge lo script sul PC o l'installer di Windows
     "AGGIORNAMENTI_AUTOMATICI": (),

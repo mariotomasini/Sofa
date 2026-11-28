@@ -16,7 +16,7 @@ Con mediabox puoi:
 - vedere **i film di tendenza e le nuove uscite** al cinema in Italia;
 - avere i **sottotitoli in italiano** (e nelle lingue che scegli) scaricati in automatico;
 - scoprire **musica nuova** simile a quella che ascolti, e le tendenze della settimana;
-- tenere d'occhio **spazio, processore e temperatura**, con **pulizia automatica** quando il disco si riempie;
+- tenere d'occhio **spazio, processore e temperatura**, con **pulizia dei download abbandonati** quando il disco si riempie;
 - ricevere da solo gli **aggiornamenti** di mediabox quando esce una nuova versione;
 - usare tutto anche **da fuori casa**, senza aprire porte sul router (Tailscale).
 
@@ -84,7 +84,7 @@ L'installer non fa domande nel terminale (a parte la password del tuo utente, pe
 3. ti scrive l'indirizzo da aprire nel browser, ad esempio **`http://mediabox.local`**. Va bene anche il telefono, se è sulla stessa rete;
 4. nel browser una **procedura guidata** ti chiede, un passo alla volta:
    - la **password** di amministrazione;
-   - **cosa guardi**: serie TV, anime, musica, sottotitoli, pulizia, aggiornamenti…;
+   - **cosa guardi**: serie TV, anime, musica, sottotitoli, aggiornamenti…;
    - **dove salvare** film e musica, con lo spazio libero di ogni disco e quello consigliato;
    - gli **avvisi sul telefono**, con un pulsante per mandare una notifica di prova;
 5. premi **Installa** e segui l'avanzamento: i passi si spuntano uno alla volta e vedi quale programma sta scaricando;
@@ -426,9 +426,8 @@ mediabox impostazioni
    [ ] 3. Musica con Lidarr (scarica e ordina per artista e album)
    [✔] 4. Sottotitoli automatici (Bazarr)
    [✔] 5. FlareSolverr (aiuta gli indexer protetti da Cloudflare)
-   [ ] 6. Pulizia automatica dei film ed episodi già visti quando il disco è quasi pieno
-   [ ] 7. Beszel (grafici di processore, memoria, dischi e temperatura, con avvisi)
-   [✔] 8. Aggiornamenti automatici di mediabox quando esce una nuova versione
+   [ ] 6. Beszel (grafici di processore, memoria, dischi e temperatura, con avvisi)
+   [✔] 7. Aggiornamenti automatici di mediabox quando esce una nuova versione
 
        l. Lingue dei sottotitoli: it,en
        n. Notifiche sul telefono (ntfy): non impostate
@@ -457,19 +456,9 @@ Il **Pannello** (`http://mediabox.local:8081`, da Cerca: voce *Pannello*) è la 
 
 ### Avviso e pulizia automatica
 
-Quando lo spazio libero scende sotto il **10%** (si cambia con `SOGLIA_DISCO_LIBERO` nel file `.env`), mediabox fa pulizia da solo:
+Quando lo spazio libero scende sotto il **10%** (si cambia con `SOGLIA_DISCO_LIBERO` nel file `.env`), mediabox toglie da solo soltanto i **download abbandonati**, cioè download falliti o annullati che nessuno usa più da almeno 14 giorni.
 
-1. **sempre**: toglie i **download abbandonati**, cioè download falliti o annullati che nessuno usa più da almeno 14 giorni;
-2. **solo se la attivi** (impostazioni, voce *Pulizia quando il disco è pieno*): toglie anche **film ed episodi già visti da più di 30 giorni**, partendo dai più vecchi, finché lo spazio torna sufficiente.
-
-La pulizia non tocca mai:
-
-- i **preferiti** (❤️ in Jellyfin);
-- quello che qualcuno sta ancora guardando;
-- la musica e le registrazioni;
-- i film che hai copiato tu a mano.
-
-I film e gli episodi tolti non vengono riscaricati: Radarr e Sonarr smettono di seguirli. Se ne vuoi uno indietro, riaggiungilo da Cerca.
+Film, serie, episodi (anche già visti), musica e registrazioni **non si cancellano mai da soli**: quando serve spazio li elimini tu dalla pagina **Spazio** (vedi [Eliminare a mano](#eliminare-a-mano)).
 
 Se dopo la pulizia lo spazio è ancora poco, ricevi un avviso sul telefono (ntfy) e in Cerca compare un riquadro rosso.
 
@@ -488,7 +477,7 @@ In **Altro** ci sono le cartelle dentro *film*, *serie* e *anime* che né Radarr
 
 Ogni eliminazione finisce nell'elenco *Pulizie fatte*.
 
-Nella pagina **Spazio** di Cerca una lancetta mostra quanto disco è usato, con in rosso la zona in cui parte la pulizia automatica. Sotto vedi cosa si potrebbe liberare, puoi lanciare la pulizia a mano tenendo premuto **"Libera"** e trovi l'elenco di tutto quello che è stato tolto. La pagina **Controllo servizi** ricorda, in questo browser, gli ultimi controlli di ogni servizio con una fila di barrette: si vede subito se un servizio "va e viene".
+Nella pagina **Spazio** di Cerca una lancetta mostra quanto disco è usato, con in rosso la zona in cui si tolgono i download abbandonati. Sotto vedi cosa si potrebbe liberare, puoi lanciare la pulizia a mano tenendo premuto **"Libera"** e trovi l'elenco di tutto quello che è stato tolto. La pagina **Controllo servizi** ricorda, in questo browser, gli ultimi controlli di ogni servizio con una fila di barrette: si vede subito se un servizio "va e viene".
 
 ![Pagina Spazio](docs/cerca-spazio.png)
 
