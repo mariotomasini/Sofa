@@ -279,6 +279,9 @@ services:
     environment:
       TZ: "{{ TZ }}"
       SLSKD_HTTP_PORT: "5030"
+      # solo IPv4 e niente HTTPS (lo fa Caddy): su molti PC l'IPv6 in Docker non c'è e slskd non partiva
+      SLSKD_HTTP_IP_ADDRESS: 0.0.0.0
+      SLSKD_NO_HTTPS: "true"
       SLSKD_URL_BASE: /soulseek
       # la pagina la protegge la password di mediabox (Caddy); Cerca parla dalla rete interna
       SLSKD_NO_AUTH: "true"
@@ -290,7 +293,8 @@ services:
       SLSKD_SLSK_LISTEN_PORT: "{{ SOULSEEK_PORT | default('50300') }}"
       SLSKD_SLSK_DESCRIPTION: "mediabox"
       SLSKD_DOWNLOADS_DIR: /data/downloads/soulseek
-      SLSKD_INCOMPLETE_DIR: /data/downloads/soulseek/.incompleti
+      # deve esistere già (slskd non la crea e senza non parte): la prepara mediabox
+      SLSKD_INCOMPLETE_DIR: /data/downloads/soulseek-incompleti
       SLSKD_SHARED_DIR: /musica
       # condividere sì, ma senza occupare tutta la connessione di casa (KiB al secondo)
       SLSKD_UPLOAD_SLOTS: "4"
@@ -300,6 +304,7 @@ services:
     volumes:
       - slskd_dati:/app
       - {{ cartella_media("/downloads/soulseek", "/data/downloads/soulseek") }}
+      - {{ cartella_media("/downloads/soulseek-incompleti", "/data/downloads/soulseek-incompleti") }}
       - {{ cartella_media("/media/musica", "/musica", True) }}
     cpu_shares: *sottofondo
     labels: *custodito

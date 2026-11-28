@@ -80,6 +80,32 @@ async def _prova_una(client: httpx.AsyncClient, nome: str, a_cosa_serve: str, ur
     return Risultato(nome, a_cosa_serve, stato, ms, "Risponde, ma lentamente." if stato == "lento" else "Risponde.")
 
 
+async def _soulseek(client: httpx.AsyncClient, config: Config) -> Risultato:
+    """slskd può rispondere senza essere collegato alla rete Soulseek: allora non trova niente."""
+    url = f"{config.soulseek_url}/api/v0/application"
+    base = await _prova(client, "Soulseek (slskd)", "musica dagli utenti di Soulseek, la prima fonte della musica",
+                        url, servizio="slskd")
+    if base.stato == "errore":
+        return base
+    try:
+        server = (await client.get(url, timeout=TEMPO)).json().get("server") or {}
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return base
+    if server.get("isLoggedIn"):
+        return base
+    base.stato = "errore"
+    if server.get("isConnecting") or server.get("isLoggingIn") or server.get("isTransitioning"):
+        base.messaggio = "Acceso, ma si sta ancora collegando alla rete Soulseek."
+        base.cosa_fare = "Aspetta un minuto e ricontrolla."
+    else:
+        base.messaggio = f"Acceso, ma non è collegato alla rete Soulseek ({server.get('state') or 'scollegato'})."
+        base.cosa_fare = ("Controlla la connessione a Internet e premi \"Riavvia\". Se non basta, guarda i messaggi con "
+                          "\"mediabox logs slskd\": con \"password\" o \"login\" vuol dire che il nome utente è già "
+                          "di un altro. Togli SOULSEEK_UTENTE e SOULSEEK_PASSWORD dal file .env e scrivi "
+                          "\"mediabox configura\": ne crea uno nuovo. Intanto la musica arriva dagli indexer.")
+    return base
+
+
 async def _jellyfin(client: httpx.AsyncClient, config: Config) -> Risultato:
     base = await _prova(client, "Jellyfin", "guardare i film e \"Continua a guardare\"",
                         f"{config.jellyfin_url}/System/Info/Public", servizio="jellyfin")
@@ -120,8 +146,7 @@ async def controlla(config: Config, client: httpx.AsyncClient) -> dict:
         prove.append(_prova(client, "Lidarr", "musica da scaricare", f"{config.lidarr_url}/api/v1/system/status",
                             servizio="lidarr", intestazioni={"X-Api-Key": config.lidarr_chiave}))
     if config.soulseek_url:
-        prove.append(_prova(client, "Soulseek (slskd)", "musica dagli utenti di Soulseek, la prima fonte della musica",
-                            f"{config.soulseek_url}/api/v0/application", servizio="slskd"))
+        prove.append(_soulseek(client, config))
     if config.navidrome_url:
         prove.append(_prova(client, "Navidrome", "musica nelle app per telefono (Amperfy, Symfonium)",
                             f"{config.navidrome_url}/ping", servizio="navidrome"))

@@ -1055,6 +1055,12 @@ def test_soulseek_acceso_di_base(cartella):
     # la musica si condivide in sola lettura; i download stanno nella loro cartella
     assert 'source: "D:/Mediabox/media/musica"\n        target: /musica\n        read_only: true' in compose
     assert 'source: "D:/Mediabox/downloads/soulseek"\n        target: /data/downloads/soulseek' in compose
+    # slskd non parte senza la cartella dei file a metà, né se prova l'IPv6 dove non c'è
+    assert 'target: /data/downloads/soulseek-incompleti' in compose
+    assert "SLSKD_INCOMPLETE_DIR: /data/downloads/soulseek-incompleti" in compose
+    assert "SLSKD_HTTP_IP_ADDRESS: 0.0.0.0" in compose and 'SLSKD_NO_HTTPS: "true"' in compose
+    from configuratore.prepara import CARTELLE_DATI
+    assert "downloads/soulseek-incompleti" in CARTELLE_DATI
     assert '"50300:50300"' in compose and "slskd_dati:/volumi/slskd_dati" in compose
     caddy = (cartella / "generato" / "Caddyfile").read_text()
     blocco = caddy.split("handle /soulseek/* {", 1)[1].split("}", 1)[0]

@@ -211,6 +211,9 @@ class Soulseek:
                 await asyncio.sleep(1)
                 r = await self._richiesta("POST", "searches", json={"id": id_ricerca, "searchText": testo,
                                                                     "searchTimeout": int(attesa * 1000)})
+            if r.status_code == 409:  # slskd acceso ma non collegato alla rete
+                raise ErroreServizio("Soulseek non è collegato alla rete.",
+                                     "Guarda la pagina Controllo servizi: dice cosa fare.")
             if not r.is_success:
                 raise ErroreServizio("Soulseek non accetta la ricerca.",
                                      "Controlla che slskd sia collegato: aprilo da /soulseek.")
