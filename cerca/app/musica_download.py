@@ -1,9 +1,11 @@
 """Scaricare la musica: un brano o un album, con un tocco.
 
-Da Deezer arrivano artista, titolo e album; Prowlarr cerca nella categoria Audio
-dei tuoi indexer, Cerca sceglie il torrent migliore e qBittorrent lo salva subito
-nella cartella della musica (Musica/Artista/…), che Jellyfin legge da sola.
-Per un brano preso da un album intero si scarica solo quel file.
+Da Deezer arrivano artista, titolo e album. La prima fonte è Soulseek (se è acceso): si sceglie
+l'utente migliore e si scarica solo il brano, o la cartella dell'album (soulseek.py). Se su
+Soulseek non c'è, o nessuno lo manda, Prowlarr cerca nella categoria Audio dei tuoi indexer,
+Cerca sceglie il torrent migliore e qBittorrent lo salva subito nella cartella della musica
+(Musica/Artista/…), che Jellyfin legge da sola. Per un brano preso da un album intero si
+scarica solo quel file.
 
 Non serve Lidarr: funziona con gli indexer che hai già.
 """
@@ -11,11 +13,15 @@ Non serve Lidarr: funziona con gli indexer che hai già.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from pathlib import Path
 
 from .archive import normalizza
 from .rete import ErroreServizio
+from .soulseek import scegli_album, scegli_brano
+
+log = logging.getLogger("cerca.musica")
 
 CATEGORIA_AUDIO = 3000
 CATEGORIA_QBIT = "musica"
@@ -25,6 +31,8 @@ RE_DISCOGRAFIA = re.compile(r"\b(discograph\w*|discografia|collection|collezione
 RE_MP3 = re.compile(r"\b(mp3|320\s?kbps|320k|320)\b", re.I)
 MAX_BRANO = 3 * 1024**3
 MAX_ALBUM = 6 * 1024**3
+MAX_UTENTI_SOULSEEK = 3  # utenti di Soulseek provati per un download, poi si passa agli indexer
+FONTE_IMPORTAZIONE = "importazione"
 
 
 def _contiene(nome: str, testo: str) -> bool:
@@ -60,6 +68,11 @@ def nome_cartella(testo: str) -> str:
     return " ".join(pulito.split())[:80] or "Sconosciuto"
 
 
+def parole_ricerca(*pezzi: str) -> str:
+    """Il testo per Soulseek: solo lettere e numeri ("-parola" vorrebbe dire "senza parola")."""
+    return " ".join(re.sub(r"[^\w\s]", " ", " ".join(p for p in pezzi if p)).split())
+
+
 def file_da_saltare(file: list[dict], titolo: str) -> list[int]:
     """Gli indici dei brani da non scaricare: tutti gli audio tranne quello col titolo giusto.
     Se nessun file ha quel titolo si scarica tutto (meglio un album intero che niente)."""
@@ -73,11 +86,16 @@ def file_da_saltare(file: list[dict], titolo: str) -> list[int]:
 
 
 class ScaricaMusica:
-    def __init__(self, config, deezer, prowlarr, download) -> None:
+    def __init__(self, config, deezer, prowlarr, download, soulseek=None) -> None:
         self.config = config
         self.deezer = deezer
         self.prowlarr = prowlarr
         self.download = download
+        self.soulseek = soulseek
+
+    @property
+    def con_soulseek(self) -> bool:
+        return self.soulseek is not None and self.soulseek.attivo
 
     async def _cerca(self, testi: list[str]) -> list[dict]:
         """Le ricerche partono insieme: una dopo l'altra, con indexer lenti, ci volevano minuti."""
@@ -95,13 +113,14 @@ class ScaricaMusica:
         return list(risultati.values())
 
     def _non_trovato(self, cosa: str) -> ErroreServizio:
+        dove = "su Soulseek né sui tuoi indexer" if self.con_soulseek else "sui tuoi indexer"
         return ErroreServizio(
-            f"Non trovo {cosa} sui tuoi indexer.",
+            f"Non trovo {cosa} {dove}.",
             "I brani molto nuovi o di artisti piccoli spesso non ci sono: prova l'album intero, "
             "riprova tra qualche giorno o aggiungi in Prowlarr un indexer che ha musica.")
 
     def _in_elenco(self, artista: str, titolo: str, copertina: str, origine: str, fonte: str = "prowlarr") -> int:
-        """La voce compare subito nella pagina Download ("Cerco sugli indexer"), prima della ricerca,
+        """La voce compare subito nella pagina Download ("Cerco"), prima della ricerca,
         che con molti indexer dura anche un minuto o due."""
         return self.download.archivio.nuovo_download(
             tmdb_id=None, titolo=f"{artista} · {titolo}", anno="", poster=copertina, fonte=fonte,
@@ -111,10 +130,38 @@ class ScaricaMusica:
                      solo_brano: str = "") -> int:
         magnet, file_torrent = await self.prowlarr.scarica_torrent(scelto)
         cartella = str(Path(self.config.cartella_musica) / nome_cartella(artista))
+        voce = self.download.archivio.download(id_download)
+        if voce and voce.get("tipo") != "torrent":  # dopo un tentativo su Soulseek
+            self.download.archivio.aggiorna_download(
+                id_download, tipo="torrent", nome_file="", percorso="",
+                fonte=FONTE_IMPORTAZIONE if voce.get("fonte") == FONTE_IMPORTAZIONE else "prowlarr")
         return await self.download.da_torrent(
             fonte="prowlarr", categoria=CATEGORIA_QBIT, film=None, titolo=f"{artista} · {titolo}",
             magnet=magnet, file_torrent=file_torrent, poster=copertina, cartella=cartella, solo_brano=solo_brano,
             id_download=id_download)
+
+    async def _soulseek(self, testo: str, scegli, id_download: int, dove: str, provati: list[str]) -> bool:
+        """Prova su Soulseek: True se un utente ha il file e il download è partito."""
+        if not self.con_soulseek or len(provati) >= MAX_UTENTI_SOULSEEK:
+            return False
+        try:
+            risposte = await self.soulseek.cerca(testo)
+        except ErroreServizio as exc:  # slskd spento o non collegato: si va sugli indexer
+            log.info("Soulseek non disponibile: %s", exc.cosa)
+            return False
+        esclusi = set(provati)
+        while (scelto := scegli(risposte, esclusi)) is not None:
+            utente, file = scelto
+            try:
+                await self.download.da_soulseek(id_download, utente, file if isinstance(file, list) else [file],
+                                                dove, provati)
+                return True
+            except ErroreServizio as exc:  # quell'utente non è collegato: il prossimo
+                log.info("Soulseek, %s", exc.cosa)
+                esclusi.add(utente)
+                if len(esclusi) >= MAX_UTENTI_SOULSEEK + len(provati):
+                    break
+        return False
 
     async def _dati_brano(self, id_brano: int) -> tuple[str, str, str, str]:
         t = await self.deezer._get(f"track/{id_brano}", durata=7 * 24 * 3600)
@@ -125,15 +172,21 @@ class ScaricaMusica:
             raise ErroreServizio("Deezer non mi dà i dati di questo brano.", "Riprova tra poco.")
         return artista, titolo, album.get("title", ""), album.get("cover_medium") or ""
 
-    async def _dati_album(self, id_album: int) -> tuple[str, str, str, str]:
+    async def _dati_album(self, id_album: int) -> tuple[str, str, str, str, int]:
         a = await self.deezer._get(f"album/{id_album}", durata=7 * 24 * 3600)
         artista = (a.get("artist") or {}).get("name", "")
         titolo = a.get("title", "")
         if not artista or not titolo:
             raise ErroreServizio("Deezer non mi dà i dati di questo album.", "Riprova tra poco.")
-        return artista, titolo, (a.get("release_date") or "")[:4], a.get("cover_medium") or ""
+        return artista, titolo, (a.get("release_date") or "")[:4], a.get("cover_medium") or "", int(a.get("nb_tracks") or 0)
 
-    async def _scarica_brano(self, id_download: int, artista: str, titolo: str, nome_album: str, copertina: str) -> None:
+    async def _scarica_brano(self, id_download: int, artista: str, titolo: str, nome_album: str, copertina: str,
+                             provati: list[str] | None = None) -> None:
+        dove = f"{nome_cartella(artista)}/{nome_cartella(nome_album or titolo)}"
+        if await self._soulseek(parole_ricerca(artista, titolo),
+                                lambda r, esclusi: scegli_brano(r, artista, titolo, esclusi),
+                                id_download, dove, provati or []):
+            return
         risultati = await self._cerca([f"{artista} {titolo}", f"{artista} {nome_album}"])
         # prima un torrent del brano stesso (o del singolo); se no l'album che lo contiene, solo quel file
         scelto = scegli(risultati, artista, [titolo], MAX_BRANO, self.config.min_fonti)
@@ -144,12 +197,22 @@ class ScaricaMusica:
         # in un album o in una raccolta si scarica solo il file di questo brano
         await self._avvia(id_download, scelto, artista, titolo, copertina, solo_brano=titolo)
 
-    async def _scarica_album(self, id_download: int, artista: str, titolo: str, anno: str, copertina: str) -> None:
+    async def _scarica_album(self, id_download: int, artista: str, titolo: str, anno: str, copertina: str,
+                             brani: int = 0, provati: list[str] | None = None) -> None:
+        cartella_album = f"{titolo} ({anno})" if anno else titolo
+        dove = f"{nome_cartella(artista)}/{nome_cartella(cartella_album)}"
+        if await self._soulseek(parole_ricerca(artista, titolo),
+                                lambda r, esclusi: scegli_album(r, artista, titolo, brani, esclusi),
+                                id_download, dove, provati or []):
+            return
         scelto = scegli(await self._cerca([f"{artista} {titolo}", f"{artista} {titolo} {anno}"]),
                         artista, [titolo], MAX_ALBUM, self.config.min_fonti)
         if scelto is None:
             raise self._non_trovato(f"l'album \"{titolo}\" di {artista}")
         await self._avvia(id_download, scelto, artista, titolo, copertina)
+
+    def _dove_cerco(self) -> str:
+        return "su Soulseek e sui tuoi indexer" if self.con_soulseek else "sui tuoi indexer"
 
     async def brano(self, id_brano: int, fonte: str = "prowlarr") -> dict:
         """fonte="importazione": dall'importazione delle playlist, senza un avviso per ogni brano."""
@@ -158,30 +221,49 @@ class ScaricaMusica:
         self.download.cerca_in_sottofondo(
             id_download, self._scarica_brano(id_download, artista, titolo, nome_album, copertina))
         return {"id": id_download,
-                "messaggio": f"\"{titolo}\" di {artista} è nella pagina Download: lo cerco sui tuoi indexer e "
+                "messaggio": f"\"{titolo}\" di {artista} è nella pagina Download: lo cerco {self._dove_cerco()} e "
                              "appena finisce lo trovi in Jellyfin, nella Musica."}
 
     async def album(self, id_album: int) -> dict:
-        artista, titolo, anno, copertina = await self._dati_album(id_album)
+        artista, titolo, anno, copertina, brani = await self._dati_album(id_album)
         id_download = self._in_elenco(artista, titolo, copertina, f"deezer:album:{id_album}")
         self.download.cerca_in_sottofondo(
-            id_download, self._scarica_album(id_download, artista, titolo, anno, copertina))
+            id_download, self._scarica_album(id_download, artista, titolo, anno, copertina, brani))
         return {"id": id_download,
-                "messaggio": f"L'album \"{titolo}\" di {artista} è nella pagina Download: lo cerco sui tuoi indexer "
+                "messaggio": f"L'album \"{titolo}\" di {artista} è nella pagina Download: lo cerco {self._dove_cerco()} "
                              "e appena finisce lo trovi in Jellyfin, nella Musica."}
+
+    def _lavoro(self, voce: dict, provati: list[str] | None = None):
+        """La ricerca da rifare per una voce (None se non è un brano o un album di Deezer)."""
+        origine = (voce.get("url") or "").split(":")
+        if len(origine) != 3 or origine[0] != "deezer" or not origine[2].isdigit():
+            return None
+        id_download, id_deezer = voce["id"], int(origine[2])
+
+        async def lavoro() -> None:
+            if origine[1] == "album":
+                artista, titolo, anno, copertina, brani = await self._dati_album(id_deezer)
+                await self._scarica_album(id_download, artista, titolo, anno, copertina, brani, provati)
+            else:
+                artista, titolo, nome_album, copertina = await self._dati_brano(id_deezer)
+                await self._scarica_brano(id_download, artista, titolo, nome_album, copertina, provati)
+
+        return lavoro()
 
     async def riprova(self, voce: dict) -> bool:
         """Rifà la ricerca di una voce rimasta senza torrent. False se la voce non è di questo tipo."""
-        origine = (voce.get("url") or "").split(":")
-        if len(origine) != 3 or origine[0] != "deezer" or not origine[2].isdigit() or voce.get("hash"):
+        if voce.get("hash"):
             return False
-        id_download, id_deezer = voce["id"], int(origine[2])
-        if origine[1] == "album":
-            artista, titolo, anno, copertina = await self._dati_album(id_deezer)
-            lavoro = self._scarica_album(id_download, artista, titolo, anno, copertina)
-        else:
-            artista, titolo, nome_album, copertina = await self._dati_brano(id_deezer)
-            lavoro = self._scarica_brano(id_download, artista, titolo, nome_album, copertina)
-        self.download.archivio.aggiorna_download(id_download, stato="ricerca", messaggio="")
-        self.download.cerca_in_sottofondo(id_download, lavoro)
+        lavoro = self._lavoro(voce)
+        if lavoro is None:
+            return False
+        self.download.archivio.aggiorna_download(voce["id"], stato="ricerca", messaggio="")
+        self.download.cerca_in_sottofondo(voce["id"], lavoro)
         return True
+
+    async def ripiego(self, voce: dict, provati: list[str]) -> None:
+        """Un utente di Soulseek non ha mandato i file: un altro utente, o gli indexer."""
+        lavoro = self._lavoro(voce, provati)
+        if lavoro is None:
+            raise ErroreServizio("Il download da Soulseek non è riuscito.", "Premi \"Riprova\".")
+        await lavoro

@@ -25,6 +25,7 @@ CARTELLE_DATI = [
     "downloads/manuale",
     "downloads/sonarr",
     "downloads/lidarr",
+    "downloads/soulseek",
     "media/film",
     "media/serie",
     "media/anime",
@@ -35,7 +36,7 @@ CARTELLE_DATI = [
 ]
 
 # i volumi dei programmi che girano come PUID:PGID: Docker li crea di root, e senza permessi non partono
-VOLUMI_UTENTE = ["jellyfin_config", "cerca_dati", "navidrome_dati"]
+VOLUMI_UTENTE = ["jellyfin_config", "cerca_dati", "navidrome_dati", "slskd_dati"]
 
 
 def _chown(percorso: Path, uid: int, gid: int, ricorsivo: bool = False) -> None:

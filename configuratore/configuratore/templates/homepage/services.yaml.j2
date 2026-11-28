@@ -76,6 +76,12 @@
           key: "{% raw %}{{HOMEPAGE_VAR_LIDARR}}{% endraw %}"
           fields: ["queued", "wanted"]
 {%- endif %}
+{%- if soulseek %}
+    - Soulseek:
+        href: /soulseek/
+        icon: mdi-account-music
+        description: La musica dagli utenti di Soulseek (slskd), la prima fonte della musica
+{%- endif %}
 
 - Manutenzione:
     - Impostazioni:

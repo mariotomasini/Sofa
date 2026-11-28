@@ -72,6 +72,8 @@ def pagine(imp: Impostazioni) -> list[tuple[str, str, bool]]:
         elenco.append(("Sonarr", "/sonarr/", True))
     if imp.lidarr:
         elenco.append(("Lidarr", "/lidarr/", True))
+    if imp.soulseek:
+        elenco.append(("Soulseek", "/soulseek/", True))
     if imp.navidrome:
         elenco.append(("Navidrome", "/navidrome/", False))
     if imp.bazarr:
@@ -122,6 +124,8 @@ def stampa_riepilogo(imp: Impostazioni, esito: Esito) -> None:
         attivi.append("Sonarr (serie" + (" e anime)" if imp.anime else ")"))
     if imp.lidarr:
         attivi.append("Lidarr (musica)")
+    if imp.soulseek:
+        attivi.append(f"Soulseek (slskd: prima fonte della musica, utente {imp.get('SOULSEEK_UTENTE')})")
     if imp.navidrome:
         attivi.append("Navidrome (musica nelle app: Amperfy, Symfonium, Feishin)")
     if imp.immich:

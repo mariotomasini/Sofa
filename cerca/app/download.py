@@ -1,5 +1,6 @@
 """Gestione dei download: HTTP diretto da Internet Archive e dai siti degli anime, torrent via
-qBittorrent, e passaggio finale a Radarr (che mette il film in Jellyfin) o a Sonarr."""
+qBittorrent, musica da Soulseek (slskd), e passaggio finale a Radarr (che mette il film in
+Jellyfin), a Sonarr o alla cartella della musica."""
 
 from __future__ import annotations
 
@@ -19,14 +20,14 @@ import httpx
 from .config import Config
 from .db import Archivio
 from .jellyfin import Jellyfin
-from .musica_download import file_da_saltare
+from .musica_download import FONTE_IMPORTAZIONE, file_da_saltare
 from .priorita_download import LENTO, PREDEFINITO, TurnoConPriorita, valore
 from .qbittorrent import STATI_ERRORE, STATI_FINITI, STATI_IN_MOVIMENTO, QBittorrent
 from .radarr import Radarr
 from .rete import ErroreServizio, scarica_torrent
+from .soulseek import file_del_download, stato_file
 from .tmdb import TMDB
 
-FONTE_IMPORTAZIONE = "importazione"
 log = logging.getLogger("cerca.download")
 
 INTERVALLO_CONTROLLO = 15
@@ -40,6 +41,9 @@ MAX_TENTATIVI = 5  # interruzioni di fila senza nessun byte in più, poi "errore
 CAMBIO_SITO = 2  # dopo quante interruzioni di fila si prova il sito di riserva
 FFMPEG_FERMO = 180  # secondi senza avanzamento: ffmpeg è bloccato, si riprova
 FFMPEG_TIMEOUT_RETE = 30_000_000  # microsecondi: una lettura di rete ferma fa uscire ffmpeg con un errore
+# Soulseek: chi tiene in coda senza mandare niente per tanto tempo si lascia per un altro utente
+ATTESA_CODA_SOULSEEK = 30 * 60
+SPARITO_SOULSEEK = 5 * 60  # slskd non conosce più il download (riavviato, o tolto a mano)
 
 
 class DownloadIncompleto(Exception):
@@ -112,6 +116,29 @@ def fonti_ruotate(url: str, giro: int) -> str:
     return "diretto:" + json.dumps(fonti[n:] + fonti[:n])
 
 
+def dati_soulseek(voce: dict) -> dict:
+    """Utente, file remoti, cartella della musica e utenti già provati di un download da Soulseek."""
+    try:
+        dati = json.loads(voce.get("nome_file") or "{}")
+    except ValueError:
+        dati = {}
+    return dati if isinstance(dati, dict) else {}
+
+
+def sposta_musica(origine: Path, destinazione: Path) -> int:
+    """I file scaricati da Soulseek nella cartella della musica (un file con lo stesso nome si
+    sostituisce: è lo stesso brano). Quanti file ha spostato."""
+    if not origine.is_dir():
+        return 0
+    file = [f for f in origine.rglob("*") if f.is_file()]
+    if file:
+        destinazione.mkdir(parents=True, exist_ok=True)
+    for f in file:
+        shutil.move(str(f), str(destinazione / f.name))
+    shutil.rmtree(origine, ignore_errors=True)
+    return len(file)
+
+
 def titoli_simili(a: str, b: str) -> bool:
     def norm(t: str) -> str:
         t = unicodedata.normalize("NFKD", t or "")
@@ -156,6 +183,9 @@ class GestoreDownload:
         self._turni = {fonte: TurnoConPriorita(n) for fonte, n in CONTEMPORANEI.items()}
         self.priorita = None  # PrioritaDownload: la imposta main.py
         self._http_attivi: set[int] = set()  # download diretti che stanno scaricando adesso
+        self.soulseek = None  # Soulseek (slskd): lo imposta main.py
+        # un utente di Soulseek non ha mandato i file: la funzione che cerca un'altra fonte (main.py)
+        self.ripiego_musica = None
 
     def _sottofondo(self, coro) -> asyncio.Task:
         """Avvia un compito in sottofondo tenendolo in vita fino alla fine, e ne registra gli errori."""
@@ -366,6 +396,8 @@ class GestoreDownload:
             for p in (Path(voce["percorso"]), Path(voce["percorso"] + ".part")):
                 with contextlib.suppress(OSError):
                     p.unlink()
+        elif voce["tipo"] == "soulseek" and voce["stato"] != "importato":
+            await self._togli_da_soulseek(voce)
         self.archivio.elimina_download(id_download)
 
     # --- download HTTP -----------------------------------------------------------
@@ -674,9 +706,98 @@ class GestoreDownload:
             if campi.get("stato") == "completato":
                 self._sottofondo(self._passa_a_radarr(voce["id"]))
 
+    # --- Soulseek ------------------------------------------------------------------
+    async def da_soulseek(self, id_download: int, utente: str, file: list[dict], dove: str,
+                          provati: list[str]) -> None:
+        """Mette in coda su slskd i file di un utente, per una voce già in elenco (la musica).
+        `dove`: la cartella dentro la musica (Artista/Album); `provati`: gli utenti di prima."""
+        cartella = f"mediabox-{id_download}-{len(provati) + 1}"
+        await self.soulseek.scarica(utente, file, cartella)
+        voce = self.archivio.download(id_download) or {}
+        dati = {"utente": utente, "file": [f["filename"] for f in file], "dove": dove,
+                "provati": [*provati, utente], "dal": time.time()}
+        self.archivio.aggiorna_download(
+            id_download, stato="in_corso", tipo="soulseek", nome_file=json.dumps(dati), hash="",
+            percorso=str(self.config.cartella_download / "soulseek" / cartella),
+            fonte=voce.get("fonte") if voce.get("fonte") == FONTE_IMPORTAZIONE else "soulseek",
+            scaricati=0, totale=sum(int(f.get("size") or 0) for f in file), velocita=0,
+            messaggio=f"In coda dall'utente {utente} di Soulseek.", creato=time.time())
+
+    async def _togli_da_soulseek(self, voce: dict) -> None:
+        """Ferma il download in slskd e cancella i file a metà."""
+        dati = dati_soulseek(voce)
+        if self.soulseek is not None and dati.get("utente"):
+            with contextlib.suppress(ErroreServizio):
+                trasferimenti = await self.soulseek.trasferimenti()
+                await self.soulseek.togli(dati["utente"], file_del_download(
+                    trasferimenti, dati["utente"], set(dati.get("file") or [])))
+        if voce.get("percorso") and Path(voce["percorso"]).parent == self.config.cartella_download / "soulseek":
+            await asyncio.to_thread(shutil.rmtree, voce["percorso"], True)
+
+    async def _soulseek_fallito(self, voce: dict, perche: str) -> None:
+        """Quell'utente non manda i file: si prova un altro utente, o gli indexer."""
+        await self._togli_da_soulseek(voce)
+        provati = dati_soulseek(voce).get("provati") or []
+        if self.ripiego_musica is None:
+            self.archivio.aggiorna_download(voce["id"], stato="errore", velocita=0,
+                                            messaggio=f"{perche} Premi \"Riprova\".")
+            return
+        log.info("Soulseek, download %s: %s", voce["id"], perche)
+        self.archivio.aggiorna_download(voce["id"], stato="ricerca", velocita=0,
+                                        messaggio=f"{perche} Cerco un'altra fonte.")
+        self.cerca_in_sottofondo(voce["id"], self.ripiego_musica(voce, provati))
+
+    async def _controlla_soulseek(self) -> None:
+        voci = [v for v in self.archivio.download_per_stato("in_corso") if v["tipo"] == "soulseek"]
+        if not voci or self.soulseek is None or not self.soulseek.attivo:
+            return
+        trasferimenti = await self.soulseek.trasferimenti()
+        adesso = time.time()
+        for voce in voci:
+            dati = dati_soulseek(voce)
+            utente = dati.get("utente", "")
+            file = file_del_download(trasferimenti, utente, set(dati.get("file") or []))
+            dal = float(dati.get("dal") or voce["creato"])
+            if not file:
+                if adesso - dal > SPARITO_SOULSEEK:
+                    await self._soulseek_fallito(voce, "Soulseek non ha più questo download.")
+                continue
+            stati = [stato_file(f.get("state", "")) for f in file]
+            scaricati = sum(int(f.get("bytesTransferred") or 0) for f in file)
+            totale = sum(int(f.get("size") or 0) for f in file) or voce.get("totale") or 0
+            if all(s == "finito" for s in stati):
+                self.archivio.aggiorna_download(voce["id"], stato="completato", scaricati=totale, totale=totale,
+                                                velocita=0, messaggio="")
+                self._sottofondo(self._passa_a_radarr(voce["id"]))
+            elif "errore" in stati and "in_corso" not in stati:
+                await self._soulseek_fallito(voce, f"L'utente {utente} di Soulseek non ha mandato tutti i file.")
+            elif scaricati == 0 and adesso - dal > ATTESA_CODA_SOULSEEK:
+                await self._soulseek_fallito(voce, f"L'utente {utente} di Soulseek non lo manda da mezz'ora.")
+            else:
+                velocita = sum(int(f.get("averageSpeed") or 0) for f in file if "InProgress" in (f.get("state") or ""))
+                in_coda = scaricati == 0 and not velocita
+                posto = min((int(f["placeInQueue"]) for f in file if f.get("placeInQueue")), default=0)
+                messaggio = ("" if not in_coda else f"In coda dall'utente {utente} di Soulseek"
+                             + (f": {posto}° posto." if posto else "."))
+                self.archivio.aggiorna_download(voce["id"], scaricati=scaricati, totale=totale,
+                                                velocita=int(velocita), messaggio=messaggio)
+
     async def _musica_pronta(self, voce: dict) -> None:
-        """La musica è già nella sua cartella: si toglie il torrent (non i file) e si avvisa Jellyfin."""
-        if voce.get("hash"):
+        """La musica è già nella sua cartella: si toglie il torrent (non i file) e si avvisa Jellyfin.
+        Quella da Soulseek prima si sposta nella cartella della musica."""
+        if voce["tipo"] == "soulseek":
+            dati = dati_soulseek(voce)
+            destinazione = Path(self.config.cartella_musica) / (dati.get("dove") or "Soulseek")
+            if not await asyncio.to_thread(sposta_musica, Path(voce.get("percorso") or "-"), destinazione) \
+                    and not await asyncio.to_thread(destinazione.is_dir):
+                raise ErroreServizio("I file scaricati da Soulseek non ci sono più.", "Premi \"Riprova\".")
+            self.archivio.aggiorna_download(voce["id"], percorso=str(destinazione))
+            voce = {**voce, "percorso": str(destinazione)}
+            if self.soulseek is not None:
+                with contextlib.suppress(ErroreServizio):  # tolto dall'elenco di slskd (i file restano)
+                    await self.soulseek.togli(dati.get("utente", ""), file_del_download(
+                        await self.soulseek.trasferimenti(), dati.get("utente", ""), set(dati.get("file") or [])))
+        elif voce.get("hash"):
             with contextlib.suppress(ErroreServizio):
                 await self.qbit.elimina(voce["hash"], con_file=False)
         if voce.get("percorso"):
@@ -813,6 +934,12 @@ class GestoreDownload:
                 log.info("qBittorrent non disponibile: %s", exc.cosa)
             except Exception:  # noqa: BLE001
                 log.exception("Errore nel controllo dei download")
+            try:
+                await self._controlla_soulseek()
+            except ErroreServizio as exc:
+                log.info("Soulseek non disponibile: %s", exc.cosa)
+            except Exception:  # noqa: BLE001
+                log.exception("Errore nel controllo dei download da Soulseek")
             await asyncio.sleep(INTERVALLO_CONTROLLO)
 
 

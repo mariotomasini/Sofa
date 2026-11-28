@@ -62,6 +62,23 @@ SEGRETI_TGARR = ("TGARR_API_KEY", "TGARR_DB_PASSWORD", "TGARR_MEILI_KEY")
 SEGRETI_IMMICH = ("IMMICH_DB_PASSWORD",)
 
 
+def assicura_account_soulseek(imp: Impostazioni, file_env: Path) -> None:
+    """L'account Soulseek si inventa la prima volta (il server lo crea al primo accesso) e resta
+    nel file .env: cambiarlo vorrebbe dire ricominciare da un account nuovo."""
+    mancanti = {}
+    if not imp.get("SOULSEEK_UTENTE"):
+        mancanti["SOULSEEK_UTENTE"] = f"mediabox-{secrets.token_hex(4)}"
+    if not imp.get("SOULSEEK_PASSWORD"):
+        mancanti["SOULSEEK_PASSWORD"] = secrets.token_hex(12)
+    if not mancanti:
+        return
+    from .menu import aggiorna_env
+
+    if file_env.exists():
+        aggiorna_env(file_env, mancanti)
+    imp.valori.update(mancanti)
+
+
 def assicura_segreti_tgarr(imp: Impostazioni, file_env: Path, chiavi: tuple[str, ...] = SEGRETI_TGARR) -> None:
     """Le chiavi interne (tgarr, database di Immich) si creano da sole la prima volta e
     restano nel file .env: cambiarle dopo renderebbe illeggibili i database."""
@@ -80,6 +97,8 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         assicura_segreti_tgarr(imp, cartella_generato.parent / ".env")
     if imp.immich:
         assicura_segreti_tgarr(imp, cartella_generato.parent / ".env", SEGRETI_IMMICH)
+    if imp.soulseek:
+        assicura_account_soulseek(imp, cartella_generato.parent / ".env")
     valori = dict(imp.valori)
     # la chiave TMDB è facoltativa: senza, Cerca usa fonti gratuite
     for chiave in ("ADMIN_PASSWORD", "RADARR_API_KEY", "PROWLARR_API_KEY"):
@@ -106,6 +125,7 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         anime=imp.anime,
         lidarr=imp.lidarr,
         navidrome=imp.navidrome,
+        soulseek=imp.soulseek,
         immich=imp.immich,
         foto_porta=imp.get("FOTO_PORT", "2283") or "2283",
         foto_copia=normalizza_percorso(imp.foto_copia) if imp.foto_copia else "",

@@ -42,6 +42,9 @@ volumes:
 {%- if lidarr %}
   lidarr_config:
 {%- endif %}
+{%- if soulseek %}
+  slskd_dati:
+{%- endif %}
 {%- if navidrome %}
   navidrome_dati:
 {%- endif %}
@@ -263,6 +266,47 @@ services:
       <<: *controllo
       test: ["CMD", "curl", "-fsS", "-m", "10", "-o", "/dev/null", "http://localhost:8686/lidarr/ping"]
       start_period: 300s
+{%- endif %}
+{%- if soulseek %}
+
+  # Musica da Soulseek: la prima fonte della musica in Cerca (slskd). Scarica in
+  # downloads/soulseek, poi Cerca sposta i file nella musica. Per scaricare bisogna condividere:
+  # gli altri utenti vedono la cartella della musica, in sola lettura.
+  slskd:
+    image: "{{ IMG_SLSKD }}"
+    restart: unless-stopped
+    user: "{{ PUID }}:{{ PGID }}"
+    environment:
+      TZ: "{{ TZ }}"
+      SLSKD_HTTP_PORT: "5030"
+      SLSKD_URL_BASE: /soulseek
+      # la pagina la protegge la password di mediabox (Caddy); Cerca parla dalla rete interna
+      SLSKD_NO_AUTH: "true"
+      SLSKD_REMOTE_CONFIGURATION: "false"
+      SLSKD_NO_VERSION_CHECK: "true"
+      SLSKD_NO_LOGO: "true"
+      SLSKD_SLSK_USERNAME: "{{ SOULSEEK_UTENTE }}"
+      SLSKD_SLSK_PASSWORD: "{{ SOULSEEK_PASSWORD }}"
+      SLSKD_SLSK_LISTEN_PORT: "{{ SOULSEEK_PORT | default('50300') }}"
+      SLSKD_SLSK_DESCRIPTION: "mediabox"
+      SLSKD_DOWNLOADS_DIR: /data/downloads/soulseek
+      SLSKD_INCOMPLETE_DIR: /data/downloads/soulseek/.incompleti
+      SLSKD_SHARED_DIR: /musica
+      # condividere sì, ma senza occupare tutta la connessione di casa (KiB al secondo)
+      SLSKD_UPLOAD_SLOTS: "4"
+      SLSKD_UPLOAD_SPEED_LIMIT: "1024"
+    ports:
+      - "{{ SOULSEEK_PORT | default('50300') }}:{{ SOULSEEK_PORT | default('50300') }}"
+    volumes:
+      - slskd_dati:/app
+      - {{ cartella_media("/downloads/soulseek", "/data/downloads/soulseek") }}
+      - {{ cartella_media("/media/musica", "/musica", True) }}
+    cpu_shares: *sottofondo
+    labels: *custodito
+    healthcheck:
+      <<: *controllo
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5030/health"]
+      start_period: 180s
 {%- endif %}
 {%- if navidrome %}
 
@@ -542,6 +586,7 @@ services:
       LIDARR_URL: "{{ 'http://lidarr:8686/lidarr' if lidarr else '' }}"
       LIDARR_API_KEY: "{{ LIDARR_API_KEY if lidarr else '' }}"
       NAVIDROME_URL: "{{ 'http://navidrome:4533' if navidrome else '' }}"
+      SOULSEEK_URL: "{{ 'http://slskd:5030/soulseek' if soulseek else '' }}"
       IMMICH_URL: "{{ 'http://immich-server:2283' if immich else '' }}"
       FOTO_COPIA: "{{ 'si' if foto_copia else 'no' }}"
     volumes:
@@ -659,6 +704,9 @@ services:
 {%- endif %}
 {%- if navidrome %}
       - navidrome_dati:/volumi/navidrome_dati
+{%- endif %}
+{%- if soulseek %}
+      - slskd_dati:/volumi/slskd_dati
 {%- endif %}
 {%- if bazarr %}
       - bazarr_config:/volumi/bazarr_config

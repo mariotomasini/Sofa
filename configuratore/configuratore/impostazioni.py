@@ -136,6 +136,11 @@ class Impostazioni:
         return _si(self.get("WITH_LIDARR", "no"))
 
     @property
+    def soulseek(self) -> bool:
+        """Soulseek (slskd): la prima fonte della musica in Cerca. Spento di base: condivide la musica."""
+        return _si(self.get("WITH_SOULSEEK", "no"))
+
+    @property
     def navidrome(self) -> bool:
         """Navidrome: la musica nelle app Subsonic (Amperfy, Symfonium…). Leggero, acceso di base."""
         return _si(self.get("WITH_NAVIDROME", "si"))

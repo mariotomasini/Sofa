@@ -49,6 +49,9 @@ class ArchivioFinto:
     def aggiorna_download(self, id_download, **campi):
         self.voci[id_download].update(campi)
 
+    def download(self, id_download):
+        return self.voci.get(id_download)
+
 
 class DownloadFinto:
     """Come Download: la voce va subito in elenco, la ricerca gira dopo (qui la si aspetta)."""

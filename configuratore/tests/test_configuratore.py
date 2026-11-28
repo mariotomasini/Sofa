@@ -1032,3 +1032,40 @@ def test_pagina_vede_i_dischi_del_pc_solo_su_linux(cartella):
         assert not host
     else:
         assert host[0]["source"] == "/" and host[0]["read_only"] and host[0]["bind"]["propagation"] == "rslave"
+
+
+def test_soulseek_spento_di_base(cartella):
+    genera(Impostazioni.carica(cartella), cartella)
+    compose = (cartella / "generato" / "docker-compose.yml").read_text()
+    assert "slskd" not in compose and 'SOULSEEK_URL: ""' in compose
+    assert "handle /soulseek" not in (cartella / "generato" / "Caddyfile").read_text()
+    assert not leggi_env(cartella / ".env").get("SOULSEEK_UTENTE")  # nessun account finché è spento
+
+
+def test_soulseek_acceso(cartella):
+    with open(cartella / ".env", "a") as f:
+        f.write("WITH_SOULSEEK=si\n")
+    genera(Impostazioni.carica(cartella), cartella)
+    compose = (cartella / "generato" / "docker-compose.yml").read_text()
+    chiavi = leggi_env(cartella / ".env")
+    # l'account si inventa da solo, una volta sola
+    assert chiavi["SOULSEEK_UTENTE"].startswith("mediabox-") and len(chiavi["SOULSEEK_PASSWORD"]) == 24
+    assert f'SLSKD_SLSK_USERNAME: "{chiavi["SOULSEEK_UTENTE"]}"' in compose
+    assert "  slskd:" in compose and 'SOULSEEK_URL: "http://slskd:5030/soulseek"' in compose
+    # la musica si condivide in sola lettura; i download stanno nella loro cartella
+    assert 'source: "D:/Mediabox/media/musica"\n        target: /musica\n        read_only: true' in compose
+    assert 'source: "D:/Mediabox/downloads/soulseek"\n        target: /data/downloads/soulseek' in compose
+    assert '"50300:50300"' in compose and "slskd_dati:/volumi/slskd_dati" in compose
+    caddy = (cartella / "generato" / "Caddyfile").read_text()
+    blocco = caddy.split("handle /soulseek/* {", 1)[1].split("}", 1)[0]
+    assert "import pannello" in blocco and "reverse_proxy slskd:5030" in blocco
+    assert "Soulseek" in (cartella / "generato" / "homepage" / "services.yaml").read_text()
+    genera(Impostazioni.carica(cartella), cartella)
+    assert leggi_env(cartella / ".env")["SOULSEEK_PASSWORD"] == chiavi["SOULSEEK_PASSWORD"]
+
+
+def test_piano_soulseek_non_riconfigura_niente():
+    from configuratore.piano_impostazioni import piano
+
+    p = piano({"WITH_SOULSEEK"})
+    assert p.configura == [] and p.prepara
