@@ -573,6 +573,16 @@ services:
       TZ: "{{ TZ }}"
     volumes:
       - ..:/mediabox
+{%- if PIATTAFORMA != "windows" %}
+      # per mostrare i dischi del PC e lo spazio libero, anche quelli attaccati dopo
+      # (sola lettura; rslave: una chiavetta montata dopo compare senza riavviare)
+      - type: bind
+        source: /
+        target: /host
+        read_only: true
+        bind:
+          propagation: rslave
+{%- endif %}
 {%- if tailscale_socket %}
       # per mostrare nella pagina lo stato di Tailscale e il link per accedere
       - /var/run/tailscale:/var/run/tailscale

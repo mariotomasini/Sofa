@@ -274,7 +274,7 @@ cartella_media_pronta() {
   fi
   if [[ -f "$cartella/$SEGNO_DISCO" ]]; then
     [[ "$(cat "$MEDIABOX_DIR/$CARTELLA_IN_USO" 2>/dev/null)" == "$cartella" ]] \
-      || printf '%s\n' "$cartella" > "$MEDIABOX_DIR/$CARTELLA_IN_USO"
+      || { printf '%s\n' "$cartella" > "$MEDIABOX_DIR/$CARTELLA_IN_USO"; } 2>/dev/null || true
     return 0
   fi
   [[ "$(cat "$MEDIABOX_DIR/$CARTELLA_IN_USO" 2>/dev/null)" != "$cartella" ]]

@@ -220,8 +220,22 @@ SupplementaryGroups=docker
 ExecStartPre=+$MEDIABOX_DIR/mediabox prepara-cartella
 ExecStart=$MEDIABOX_DIR/mediabox applica-impostazioni
 UNIT
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now mediabox-impostazioni.path >/dev/null 2>&1
+  installa_controllo_dischi
+  ok "Impostazioni dal browser pronte: $(indirizzo_principale)/impostazioni/"
+}
+
+# Controllo dei dischi: "Cerca i dischi" nella pagina e il disco dei media scollegato.
+# Funziona anche da amministratore (prepara-cartella, avviato da systemd quando salvi dal browser):
+# così chi aveva già mediabox lo riceve senza scrivere niente sul PC.
+installa_controllo_dischi() {
+  [[ -d /run/systemd/system ]] || return 0
+  local root="sudo" utente
+  [[ "$EUID" -eq 0 ]] && root=""
+  utente="$(stat -c %U "$MEDIABOX_DIR")"
   # "Cerca i dischi" nella pagina: rilegge i dischi collegati, senza riavviare nulla
-  sudo tee /etc/systemd/system/mediabox-dischi.path >/dev/null <<UNIT
+  $root tee /etc/systemd/system/mediabox-dischi.path >/dev/null <<UNIT
 [Unit]
 Description=mediabox: guarda se la pagina chiede di rileggere i dischi
 
@@ -231,28 +245,28 @@ PathExists=$MEDIABOX_DIR/.dischi-da-leggere
 [Install]
 WantedBy=multi-user.target
 UNIT
-  sudo tee /etc/systemd/system/mediabox-dischi.service >/dev/null <<UNIT
+  $root tee /etc/systemd/system/mediabox-dischi.service >/dev/null <<UNIT
 [Unit]
 Description=mediabox: rilegge i dischi collegati e il loro spazio
 
 [Service]
 Type=oneshot
-User=$(id -un)
+User=$utente
 ExecStart=$MEDIABOX_DIR/mediabox leggi-dischi
 UNIT
   # il disco dei media: se si scollega avvisa e mette in pausa, quando torna fa ripartire
-  sudo tee /etc/systemd/system/mediabox-disco.service >/dev/null <<UNIT
+  $root tee /etc/systemd/system/mediabox-disco.service >/dev/null <<UNIT
 [Unit]
 Description=mediabox: controlla che il disco di film e musica sia collegato
 After=docker.service
 
 [Service]
 Type=oneshot
-User=$(id -un)
+User=$utente
 SupplementaryGroups=docker
 ExecStart=$MEDIABOX_DIR/mediabox controlla-disco
 UNIT
-  sudo tee /etc/systemd/system/mediabox-disco.timer >/dev/null <<'UNIT'
+  $root tee /etc/systemd/system/mediabox-disco.timer >/dev/null <<'UNIT'
 [Unit]
 Description=mediabox: controlla il disco di film e musica ogni minuto
 
@@ -263,7 +277,6 @@ OnUnitActiveSec=1min
 [Install]
 WantedBy=timers.target
 UNIT
-  sudo systemctl daemon-reload
-  sudo systemctl enable --now mediabox-impostazioni.path mediabox-dischi.path mediabox-disco.timer >/dev/null 2>&1
-  ok "Impostazioni dal browser pronte: $(indirizzo_principale)/impostazioni/"
+  $root systemctl daemon-reload
+  $root systemctl enable --now mediabox-dischi.path mediabox-disco.timer >/dev/null 2>&1
 }

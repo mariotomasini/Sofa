@@ -236,11 +236,14 @@ case "$comando" in
     if [[ -n "$cartella" && "$cartella" == /* ]] && cartella_media_pronta "$cartella"; then
       mkdir -p "$cartella"
       chown "$(leggi_env PUID "$ENV_FILE"):$(leggi_env PGID "$ENV_FILE")" "$cartella"
-    fi ;;
+    fi
+    chown "$(stat -c %u:%g "$MEDIABOX_DIR")" "$MEDIABOX_DIR/$CARTELLA_IN_USO" 2>/dev/null || true
+    # chi aveva già mediabox riceve qui il controllo dei dischi, senza scrivere niente sul PC
+    [[ -f /etc/systemd/system/mediabox-disco.timer ]] || installa_controllo_dischi || true ;;
   dischi)
     controlla_installazione
     # le installazioni di prima non hanno ancora il controllo dei dischi dal browser
-    [[ -d /run/systemd/system && ! -f /etc/systemd/system/mediabox-disco.timer ]] && installa_controllo_impostazioni
+    [[ -d /run/systemd/system && ! -f /etc/systemd/system/mediabox-disco.timer ]] && installa_controllo_dischi
     mostra_dischi
     echo
     info "Nel browser li trovi in $(indirizzo_principale)/impostazioni/ (Spazio)" ;;
@@ -253,7 +256,7 @@ case "$comando" in
   impostazioni)
     controlla_installazione; prepara_docker; configuratore_costruisci
     scrivi_dischi
-    [[ -d /run/systemd/system && ! -f /etc/systemd/system/mediabox-disco.timer ]] && installa_controllo_impostazioni
+    [[ -d /run/systemd/system && ! -f /etc/systemd/system/mediabox-disco.timer ]] && installa_controllo_dischi
     info "Le stesse scelte le trovi anche nel browser: $(indirizzo_principale)/impostazioni/"
     cartella_prima="$(leggi_env MEDIA_DIR "$ENV_FILE")"
     esito=0

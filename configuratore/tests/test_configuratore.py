@@ -1019,3 +1019,16 @@ def test_prepara_scrive_il_segno_del_disco(cartella, tmp_path):
     crea_cartelle(Impostazioni.carica(cartella), dati)
     assert (dati / SEGNO_DISCO).exists()
     assert (dati / "media" / "registrazioni" / "tvheadend").is_dir()  # montata da tvheadend
+
+
+def test_pagina_vede_i_dischi_del_pc_solo_su_linux(cartella):
+    import yaml
+
+    genera(Impostazioni.carica(cartella), cartella)  # D:\\Mediabox: Windows? dipende da PIATTAFORMA
+    imp = Impostazioni.carica(cartella)
+    servizio = yaml.safe_load((cartella / "generato" / "docker-compose.yml").read_text())["services"]["impostazioni"]
+    host = [v for v in servizio["volumes"] if isinstance(v, dict) and v["target"] == "/host"]
+    if imp.windows:
+        assert not host
+    else:
+        assert host[0]["source"] == "/" and host[0]["read_only"] and host[0]["bind"]["propagation"] == "rslave"
