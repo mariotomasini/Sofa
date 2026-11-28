@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # le espressioni tra apici le valuta "verifica"
+# Disco dei media scollegato e ricollegato: avviso, pausa, ripartenza, cartella che resta quella.
+set -euo pipefail
+RADICE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/comune.sh
+source "$RADICE/lib/comune.sh"
+# shellcheck source=../lib/docker.sh
+source "$RADICE/lib/docker.sh"
+
+fallimenti=0
+verifica() { if eval "$2"; then echo "  ✔ $1"; else echo "  ✘ $1"; fallimenti=$((fallimenti + 1)); fi; }
+
+prova="$(mktemp -d)"
+trap 'rm -rf "$prova"' EXIT
+MEDIABOX_DIR="$prova/mediabox"
+ENV_FILE="$MEDIABOX_DIR/.env"
+usb="$prova/usb/mediabox"
+mkdir -p "$MEDIABOX_DIR/generato" "$usb/media" "$usb/downloads"
+touch "$MEDIABOX_DIR/generato/docker-compose.yml"
+printf 'MEDIA_DIR=%s\n' "$usb" > "$ENV_FILE"
+
+# finti: Docker, Compose e le notifiche scrivono solo cosa avrebbero fatto
+registro="$prova/registro"
+: > "$registro"
+compose() { echo "compose $*" >> "$registro"; [[ "$1" != ps ]] || echo id-jellyfin; }
+DOCKER=(finto_docker)
+finto_docker() {
+  case "$1" in
+    inspect) echo "id-jellyfin|$usb|" ;;
+    *) echo "docker $*" >> "$registro" ;;
+  esac
+}
+notifica_ntfy() { echo "ntfy $1" >> "$registro"; }
+
+controlla_disco
+verifica "installazione di prima: la cartella viene riconosciuta e segnata" '[[ -f "$usb/.mediabox-disco" ]]'
+verifica "con il disco collegato non succede niente" '! grep -q "ntfy\|stop" "$registro"'
+
+mv "$prova/usb" "$prova/usb-staccato"   # il disco si scollega
+controlla_disco
+verifica "disco scollegato: avviso sul telefono" 'grep -q "ntfy Il disco di film e musica non è collegato" "$registro"'
+verifica "disco scollegato: i programmi che lo usano vanno in pausa" 'grep -q "docker stop id-jellyfin" "$registro"'
+verifica "disco scollegato: la pagina lo sa" '[[ -f "$MEDIABOX_DIR/.disco-scollegato" ]]'
+verifica "la cartella scelta resta quella" '[[ "$(leggi_env MEDIA_DIR "$ENV_FILE")" == "$usb" ]]'
+verifica "la cartella NON viene ricreata sul disco di sistema" '! ( assicura_cartella "$usb" ) 2>/dev/null && [[ ! -e "$usb" ]]'
+verifica "i programmi non si riaccendono senza disco" '! ( richiedi_disco_media ) 2>/dev/null'
+: > "$registro"
+controlla_disco
+verifica "un avviso solo, non uno al minuto" '! grep -q ntfy "$registro"'
+
+mv "$prova/usb-staccato" "$prova/usb"   # ricollegato
+controlla_disco
+verifica "ricollegato: i programmi ripartono da soli" 'grep -q "compose up -d" "$registro"'
+verifica "ricollegato: avviso sul telefono" 'grep -q "ntfy Il disco di film e musica è di nuovo collegato" "$registro"'
+verifica "ricollegato: tolto l'avviso dalla pagina" '[[ ! -f "$MEDIABOX_DIR/.disco-scollegato" ]]'
+
+nuova="$prova/altro/mediabox"
+printf 'MEDIA_DIR=%s\n' "$nuova" > "$ENV_FILE"
+verifica "una cartella appena scelta si può creare" '( assicura_cartella "$nuova" ) && [[ -d "$nuova" ]]'
+
+if ((fallimenti)); then echo "✘ $fallimenti test falliti"; exit 1; fi
+echo "✔ Test del disco dei media"

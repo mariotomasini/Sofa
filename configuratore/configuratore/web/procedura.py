@@ -12,6 +12,7 @@ File scambiati con l'installer e con lo script mediabox (tutti nella cartella di
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import hmac
 import json
@@ -30,6 +31,7 @@ FLAG_APPLICA = ".da-applicare"
 LOG = "installazione.log"
 STATO = "installazione.stato"
 DISCHI = "dischi.json"
+DISCO_SCOLLEGATO = ".disco-scollegato"  # il disco dei media manca: la pagina avvisa
 RICHIESTA_DISCHI = ".dischi-da-leggere"  # la pagina chiede al PC di rileggere i dischi
 ESITO = "generato/esito.json"
 
@@ -191,6 +193,19 @@ def dischi_riletti(cartella: Path, prima: float) -> bool:
         return (cartella / DISCHI).stat().st_mtime > prima and not (cartella / RICHIESTA_DISCHI).exists()
     except OSError:
         return False
+
+
+def disco_scollegato(cartella: Path, v: dict[str, str]) -> dict | None:
+    """Se il disco dei media si è scollegato (lo scrive "mediabox controlla-disco"): da quando."""
+    try:
+        quando = (cartella / DISCO_SCOLLEGATO).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    try:
+        dal = datetime.datetime.fromisoformat(quando).strftime("%d/%m alle %H:%M")
+    except ValueError:
+        dal = quando or "poco fa"
+    return {"cartella": v.get("MEDIA_DIR", ""), "dal": dal}
 
 
 def scelte_attuali(v: dict[str, str]) -> dict:

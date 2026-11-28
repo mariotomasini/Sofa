@@ -374,3 +374,11 @@ def test_rileggi_dischi_dopo_installazione_serve_accesso(cartella):
     r = TestClient(crea_app(cartella)).post("/impostazioni/api/dischi", json={})
     assert r.status_code == 401
     assert not (cartella / p.RICHIESTA_DISCHI).exists()
+
+
+def test_avviso_disco_scollegato(cartella):
+    client = TestClient(crea_app(cartella))
+    assert "non è collegato" not in client.get("/impostazioni/").text
+    (cartella / p.DISCO_SCOLLEGATO).write_text("2026-11-28T21:05:00")
+    pagina = client.get("/impostazioni/").text
+    assert "Il disco di film e musica non è collegato" in pagina and "28/11 alle 21:05" in pagina

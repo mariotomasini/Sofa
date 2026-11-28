@@ -94,6 +94,7 @@ applica() {
   info "Preparo Cerca"
   compose build -q cerca || errore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova."
   titolo "Avvio i servizi"
+  richiedi_disco_media
   compose run --rm --remove-orphans -T configuratore prepara
   # la pagina della configurazione passa a Caddy (/impostazioni): libera la porta
   ferma_procedura_web
@@ -122,6 +123,7 @@ applica_necessario() {
   prepara="$(voce_piano prepara)"
   configuratore_genera
   titolo "Applico le modifiche"
+  richiedi_disco_media
   scarica_mancanti
   if [[ "$prepara" == "si" ]]; then
     compose run --rm --remove-orphans -T configuratore prepara
@@ -254,9 +256,76 @@ attendi_procedura_web() {
   ok "Configurazione ricevuta"
 }
 
-# Crea la cartella dei media; sudo solo se serve davvero
+# --- Il disco dei media ------------------------------------------------------------------------
+# Se il disco scelto (es. USB) si scollega, la scelta resta quella: mediabox mette in pausa i
+# programmi che lo usano, avvisa sul telefono e li fa ripartire da solo quando il disco torna.
+# Non ricrea mai la cartella vuota sul disco di sistema (si riempirebbe al posto del disco giusto).
+SEGNO_DISCO=".mediabox-disco"         # dentro la cartella dei media: c'è solo se il disco è collegato
+DISCO_SCOLLEGATO=".disco-scollegato"  # nella cartella di mediabox: la pagina mostra l'avviso
+CARTELLA_IN_USO="cartella-media"      # l'ultima cartella dei media vista collegata
+
+# Vero se la cartella dei media si può usare. Falso solo se era già in uso e ora manca:
+# una cartella nuova (appena scelta) va bene, la crea l'installer.
+cartella_media_pronta() {
+  local cartella="${1:-$(leggi_env MEDIA_DIR "$ENV_FILE")}"
+  if [[ ! -f "$cartella/$SEGNO_DISCO" && -d "$cartella/media" && -d "$cartella/downloads" ]]; then
+    # installazioni di prima del segno: le cartelle dei media bastano a riconoscerla
+    printf 'Cartella dei media di mediabox: non cancellare questo file.\n' > "$cartella/$SEGNO_DISCO" 2>/dev/null || true
+  fi
+  if [[ -f "$cartella/$SEGNO_DISCO" ]]; then
+    [[ "$(cat "$MEDIABOX_DIR/$CARTELLA_IN_USO" 2>/dev/null)" == "$cartella" ]] \
+      || printf '%s\n' "$cartella" > "$MEDIABOX_DIR/$CARTELLA_IN_USO"
+    return 0
+  fi
+  [[ "$(cat "$MEDIABOX_DIR/$CARTELLA_IN_USO" 2>/dev/null)" != "$cartella" ]]
+}
+
+# Prima di accendere i programmi: se il disco non c'è, ci si ferma con un messaggio chiaro
+richiedi_disco_media() {
+  cartella_media_pronta && return 0
+  [[ -f "$MEDIABOX_DIR/$DISCO_SCOLLEGATO" ]] || date '+%Y-%m-%dT%H:%M:%S' > "$MEDIABOX_DIR/$DISCO_SCOLLEGATO"
+  errore "Il disco con film e musica non è collegato: $(leggi_env MEDIA_DIR "$ENV_FILE")" \
+    "Ricollegalo: entro un minuto mediabox riparte da solo. La cartella scelta resta questa."
+}
+
+# Ferma i programmi che usano la cartella dei media (gli altri, es. la pagina, restano accesi)
+ferma_programmi_media() {
+  local cartella="$1" id fonti accesi=() da_fermare=()
+  mapfile -t accesi < <(compose ps -q 2>/dev/null)
+  [[ ${#accesi[@]} -gt 0 ]] || return 0
+  while IFS='|' read -r id fonti; do
+    [[ "|$fonti|" == *"|$cartella|"* || "|$fonti|" == *"|$cartella/"* ]] && da_fermare+=("$id")
+  done < <("${DOCKER[@]}" inspect --format '{{.Id}}|{{range .Mounts}}{{.Source}}|{{end}}' "${accesi[@]}" 2>/dev/null)
+  [[ ${#da_fermare[@]} -eq 0 ]] || "${DOCKER[@]}" stop "${da_fermare[@]}" >/dev/null 2>&1 || true
+}
+
+# Ogni minuto (timer di systemd): disco scollegato → pausa e avviso; ricollegato → riparte
+controlla_disco() {
+  [[ -f "$MEDIABOX_DIR/generato/docker-compose.yml" ]] || return 0
+  local cartella stato="$MEDIABOX_DIR/$DISCO_SCOLLEGATO"
+  cartella="$(leggi_env MEDIA_DIR "$ENV_FILE")"
+  [[ -n "$cartella" ]] || return 0
+  if cartella_media_pronta "$cartella"; then
+    [[ -f "$stato" ]] || return 0
+    rm -f "$stato"
+    compose up -d >/dev/null 2>&1 || true
+    ok "Disco dei media di nuovo collegato: programmi ripartiti"
+    notifica_ntfy "Il disco di film e musica è di nuovo collegato: mediabox è ripartito."
+    return 0
+  fi
+  # finché manca, si controlla che nessun programma ci scriva (es. ripartito dopo un riavvio)
+  ferma_programmi_media "$cartella"
+  [[ -f "$stato" ]] && return 0
+  date '+%Y-%m-%dT%H:%M:%S' > "$stato"
+  avviso "Il disco dei media non è collegato ($cartella): programmi in pausa"
+  notifica_ntfy "Il disco di film e musica non è collegato ($cartella). Ho messo in pausa i programmi che lo usano: ricollegalo e ripartono da soli. La cartella scelta resta quella."
+}
+
+# Crea la cartella dei media; sudo solo se serve davvero (mai se è quella di un disco scollegato)
 assicura_cartella() {
   local cartella="$1"
+  cartella_media_pronta "$cartella" || errore "Il disco con film e musica non è collegato: $cartella" \
+    "Ricollegalo e riprova. La cartella scelta resta questa."
   if mkdir -p "$cartella" 2>/dev/null && [[ -w "$cartella" ]]; then
     return 0
   fi

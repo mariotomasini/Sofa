@@ -17,6 +17,8 @@ from pathlib import Path
 from .impostazioni import Impostazioni
 from .messaggi import avviso, ok
 
+SEGNO_DISCO = ".mediabox-disco"
+
 CARTELLE_DATI = [
     "downloads/radarr",
     "downloads/cerca",
@@ -28,6 +30,7 @@ CARTELLE_DATI = [
     "media/anime",
     "media/musica",
     "media/registrazioni",
+    "media/registrazioni/tvheadend",
     "foto",  # Immich: le foto dei telefoni (mai toccate dalla pulizia)
 ]
 
@@ -57,6 +60,11 @@ def crea_cartelle(imp: Impostazioni, radice_dati: Path = Path("/data")) -> None:
             _chown(percorso, uid, gid)
     for intermedia in ("downloads", "media"):
         _chown(radice_dati / intermedia, uid, gid)
+    # il segno che questa è la cartella vera: se manca, il disco non è collegato (mediabox controlla-disco)
+    segno = radice_dati / SEGNO_DISCO
+    if not segno.exists():
+        segno.write_text("Cartella dei media di mediabox: non cancellare questo file.\n", encoding="utf-8")
+        _chown(segno, uid, gid)
     ok(f"Cartelle pronte in {imp.get('MEDIA_DIR')}")
 
 

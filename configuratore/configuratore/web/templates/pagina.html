@@ -20,6 +20,14 @@
   </header>
 
   <main id="contenuto">
+    {% if stato.disco_scollegato %}
+    <div class="riquadro errore disco-scollegato" role="alert">
+      <h2>Il disco di film e musica non è collegato</h2>
+      <p>Non trovo <code>{{ stato.disco_scollegato.cartella }}</code> (dal {{ stato.disco_scollegato.dal }}).
+        I programmi che lo usano sono in pausa: ricollegalo e ripartono da soli entro un minuto.
+        La cartella scelta resta questa.</p>
+    </div>
+    {% endif %}
     <!-- ======================= Procedura guidata ======================= -->
     <form id="modulo" class="vista" data-vista="procedura" novalidate hidden>
       <div class="passi-indicatore" aria-hidden="true"><span id="indicatore-testo"></span><div class="tacche" id="tacche"></div></div>

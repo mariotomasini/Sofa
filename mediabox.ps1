@@ -138,6 +138,9 @@ function Applica-ImpostazioniWeb {
     if ($cartellaPrima) { $cartellaPrima = $cartellaPrima.Trim() }
     Remove-Item $flag -Force
     $ok = Con-Registro {
+        if (-not (Test-CartellaMediaPronta)) {
+            Esci-ConErrore "Il disco con film e musica non è collegato." "Ricollegalo: le modifiche si applicano appena torna."
+        }
         Sposta-Media $cartellaPrima (Leggi-Env "MEDIA_DIR" $script:EnvFile)
         New-Item -ItemType Directory -Force -Path ((Leggi-Env "MEDIA_DIR" $script:EnvFile) -replace "/", "\") | Out-Null
         Aggiorna-Ip
@@ -167,12 +170,16 @@ switch ($Comando.ToLower()) {
     "applica-impostazioni" { Controlla-Installazione; Applica-ImpostazioniWeb }
     "controlla-impostazioni" {
         # avviato all'accesso a Windows (nascosto): applica le modifiche fatte nel browser
+        $giri = 0
         while ($true) {
             if ((Test-Path (Join-Path $script:MediaboxDir ".da-applicare")) -or (Test-Path (Join-Path $script:MediaboxDir ".da-aggiornare"))) {
                 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:MediaboxDir "mediabox.ps1") applica-impostazioni
             }
             # "Cerca i dischi" nella pagina: rilegge i dischi collegati, senza riavviare nulla
             Rispondi-RichiestaDischi
+            # ogni minuto: il disco dei media è collegato? (se no: pausa e avviso, poi riparte da solo)
+            $giri = ($giri + 1) % 30
+            if ($giri -eq 1) { try { Controlla-Disco } catch { } }
             Start-Sleep -Seconds 2
         }
     }

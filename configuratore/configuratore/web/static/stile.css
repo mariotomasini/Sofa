@@ -191,6 +191,7 @@ body.in-impostazioni .passo h1 { font-size: 1.6rem; }
 .riquadro { background: var(--pannello); border-radius: var(--raggio-l); padding: 1.2rem 1.3rem; margin-top: 1.2rem; }
 .riquadro h2 { margin: 0 0 .7rem; }
 .riquadro.errore { background: var(--rosso-fondo); }
+.disco-scollegato { margin: 0 0 1.2rem; }
 .indirizzi, .problemi, .da-fare { margin: 0 0 1rem; padding-left: 1.2rem; display: grid; gap: .5rem; color: var(--testo-2); }
 .problemi li span { display: block; color: var(--testo-2); }
 .azioni-fine { display: flex; gap: .8rem; flex-wrap: wrap; margin-top: 1.6rem; }

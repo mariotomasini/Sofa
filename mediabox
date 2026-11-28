@@ -204,7 +204,7 @@ shift || true
 case "$comando" in
   aiuto|help|-h|--help) aiuto ;;
   up)
-    controlla_installazione; prepara_docker
+    controlla_installazione; prepara_docker; richiedi_disco_media
     compose up -d --remove-orphans && ok "Servizi accesi" ;;
   down)
     controlla_installazione; prepara_docker
@@ -232,24 +232,28 @@ case "$comando" in
   prepara-cartella)
     # avviato da systemd come amministratore prima di applica-impostazioni
     cartella="$(leggi_env MEDIA_DIR "$ENV_FILE")"
-    if [[ -n "$cartella" && "$cartella" == /* ]]; then
+    # mai sul disco di sistema al posto di un disco scollegato
+    if [[ -n "$cartella" && "$cartella" == /* ]] && cartella_media_pronta "$cartella"; then
       mkdir -p "$cartella"
       chown "$(leggi_env PUID "$ENV_FILE"):$(leggi_env PGID "$ENV_FILE")" "$cartella"
     fi ;;
   dischi)
     controlla_installazione
     # le installazioni di prima non hanno ancora il controllo dei dischi dal browser
-    [[ -d /run/systemd/system && ! -f /etc/systemd/system/mediabox-dischi.path ]] && installa_controllo_impostazioni
+    [[ -d /run/systemd/system && ! -f /etc/systemd/system/mediabox-disco.timer ]] && installa_controllo_impostazioni
     mostra_dischi
     echo
     info "Nel browser li trovi in $(indirizzo_principale)/impostazioni/ (Spazio)" ;;
+  controlla-disco)
+    # avviato ogni minuto dal timer di systemd
+    controlla_installazione; prepara_docker; controlla_disco ;;
   leggi-dischi)
     # avviato da systemd quando la pagina chiede di rileggere i dischi
     rispondi_richiesta_dischi ;;
   impostazioni)
     controlla_installazione; prepara_docker; configuratore_costruisci
     scrivi_dischi
-    [[ -d /run/systemd/system && ! -f /etc/systemd/system/mediabox-dischi.path ]] && installa_controllo_impostazioni
+    [[ -d /run/systemd/system && ! -f /etc/systemd/system/mediabox-disco.timer ]] && installa_controllo_impostazioni
     info "Le stesse scelte le trovi anche nel browser: $(indirizzo_principale)/impostazioni/"
     cartella_prima="$(leggi_env MEDIA_DIR "$ENV_FILE")"
     esito=0
