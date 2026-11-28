@@ -60,6 +60,7 @@ def normalizza_percorso(percorso: str) -> str:
 
 SEGRETI_TGARR = ("TGARR_API_KEY", "TGARR_DB_PASSWORD", "TGARR_MEILI_KEY")
 SEGRETI_IMMICH = ("IMMICH_DB_PASSWORD",)
+CARTELLA_RICHIESTE = "richieste"
 
 
 def assicura_account_soulseek(imp: Impostazioni, file_env: Path) -> None:
@@ -153,6 +154,9 @@ def porta_nell_indirizzo(porta: str) -> str:
 def genera(imp: Impostazioni, cartella_mediabox: Path) -> list[str]:
     """Scrive i file generati. Restituisce l'elenco dei file cambiati."""
     cartella = cartella_mediabox / "generato"
+    # "Riavvia" nella pagina Controllo servizi: Cerca lascia qui le richieste, il PC le esegue.
+    # La crea genera (che gira con il tuo utente): creata da Docker sarebbe di root, e Cerca non ci scrive
+    (cartella_mediabox / CARTELLA_RICHIESTE).mkdir(exist_ok=True)
     ctx = contesto(imp, cartella)
     env = _ambiente_jinja()
     cambiati = []

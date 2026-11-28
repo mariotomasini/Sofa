@@ -28,15 +28,35 @@ class Risultato:
     millisecondi: int = 0
     messaggio: str = ""
     cosa_fare: str = ""
+    servizio: str = ""  # il nome in mediabox (per il pulsante "Riavvia"); vuoto per i siti esterni
 
 
 def _comando(servizio: str) -> str:
-    return (f"Sul PC scrivi \"mediabox logs {servizio}\" per vedere i suoi messaggi, poi \"mediabox restart {servizio}\". "
+    return (f"Premi \"Riavvia\" qui accanto (oppure sul PC scrivi \"mediabox restart {servizio}\"); per vedere "
+            f"i suoi messaggi: \"mediabox logs {servizio}\". "
             "Sui PC con poca memoria spegni dalle impostazioni i programmi che non usi.")
+
+
+def riavviabili(config: Config) -> set[str]:
+    """I servizi che il pulsante "Riavvia" può chiedere al PC: solo quelli che questa pagina prova."""
+    servizi = {"radarr", "qbittorrent", "prowlarr", "jellyfin"}
+    for url, nome in ((config.sonarr_url, "sonarr"), (config.lidarr_url, "lidarr"),
+                      (config.navidrome_url, "navidrome"), (config.soulseek_url, "slskd")):
+        if url:
+            servizi.add(nome)
+    return servizi
 
 
 async def _prova(client: httpx.AsyncClient, nome: str, a_cosa_serve: str, url: str, *, servizio: str = "",
                  intestazioni: dict | None = None, esterno: bool = False) -> Risultato:
+    risultato = await _prova_una(client, nome, a_cosa_serve, url, servizio=servizio, intestazioni=intestazioni,
+                                 esterno=esterno)
+    risultato.servizio = "" if esterno else servizio
+    return risultato
+
+
+async def _prova_una(client: httpx.AsyncClient, nome: str, a_cosa_serve: str, url: str, *, servizio: str,
+                     intestazioni: dict | None, esterno: bool) -> Risultato:
     inizio = time.monotonic()
     try:
         r = await client.get(url, headers=intestazioni or {}, timeout=httpx.Timeout(TEMPO, connect=3))

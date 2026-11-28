@@ -592,6 +592,8 @@ services:
     volumes:
       - cerca_dati:/dati
       - {{ cartella_media("", "/data") }}
+      # le richieste di riavvio dalla pagina Controllo servizi (le esegue il PC, ogni minuto)
+      - ../richieste:/richieste
 {%- if foto_copia %}
       # copia di sicurezza notturna delle foto, su un altro disco
       - "{{ foto_copia }}:/copia-foto"

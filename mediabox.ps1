@@ -177,6 +177,8 @@ switch ($Comando.ToLower()) {
             }
             # "Cerca i dischi" nella pagina: rilegge i dischi collegati, senza riavviare nulla
             Rispondi-RichiestaDischi
+            # "Riavvia" nella pagina Controllo servizi di Cerca
+            try { Rispondi-RichiesteRiavvio } catch { }
             # ogni minuto: il disco dei media è collegato? (se no: pausa e avviso, poi riparte da solo)
             $giri = ($giri + 1) % 30
             if ($giri -eq 1) { try { Controlla-Disco } catch { } }

@@ -694,6 +694,8 @@ section.riga > h2, .riga-testa h2 { margin: 0; }
 /* --- controllo servizi (kokonutui: uptime-card) ------------------------------------- */
 .elenco-diagnosi { list-style: none; margin: 24px 0 0; padding: 0; border: 1px solid var(--linea); border-radius: var(--r-c); background: var(--carta); }
 .elenco-diagnosi > li.caricamento { padding: 16px 20px; }
+.azioni-servizio { margin: 8px 0 0; }
+.registro-riavvii { margin: 6px 0 0; padding-left: 18px; color: var(--tenue); }
 .servizio-stato { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 16px 20px; border-top: 1px solid var(--linea); }
 .servizio-stato:first-child { border-top: 0; }
 .servizio-stato strong { font-weight: 500; }

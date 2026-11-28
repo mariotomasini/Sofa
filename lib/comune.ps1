@@ -138,6 +138,30 @@ function Riavvia-Segnati {
     Remove-Item $file -Force
 }
 
+# "Riavvia" nella pagina Controllo servizi di Cerca: Cerca lascia il file richieste\riavvia-<servizio>,
+# il controllo nascosto (ogni 2 secondi) riavvia il servizio e scrive l'esito in richieste\riavvii.log
+function Rispondi-RichiesteRiavvio {
+    $cartella = Join-Path $script:MediaboxDir "richieste"
+    $richieste = @(Get-ChildItem -LiteralPath $cartella -Filter "riavvia-*" -File -ErrorAction SilentlyContinue)
+    if (-not $richieste) { return }
+    $servizi = @(Senza-Stderr { Invoca-Compose config --services 2>$null })
+    $registro = Join-Path $cartella "riavvii.log"
+    foreach ($f in $richieste) {
+        $servizio = $f.Name.Substring("riavvia-".Length)
+        Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+        # il nome arriva da una pagina web: solo i servizi di mediabox, scritti in modo semplice
+        if ($servizio -cnotmatch '^[a-z0-9][a-z0-9-]{0,40}$' -or $servizi -cnotcontains $servizio) { continue }
+        Senza-Stderr { Invoca-Compose restart $servizio *> $null }
+        $esito = if ($LASTEXITCODE -eq 0) { "ok" } else { "errore" }
+        $riga = "$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())`t$servizio`t$esito`n"
+        [System.IO.File]::AppendAllText($registro, $riga, $Utf8SenzaBom)
+    }
+    $righe = @(Get-Content -LiteralPath $registro -ErrorAction SilentlyContinue)
+    if ($righe.Count -gt 100) {
+        [System.IO.File]::WriteAllText($registro, (($righe | Select-Object -Last 50) -join "`n") + "`n", $Utf8SenzaBom)
+    }
+}
+
 # Scarica le immagini una alla volta: la pagina nel browser mostra "3 di 12"
 function Scarica-Immagini {
     $immagini = @(Senza-Stderr { Invoca-Compose config --images 2>$null } | Where-Object { $_ -and $_ -notlike "mediabox/*" } | Sort-Object -Unique)

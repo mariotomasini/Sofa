@@ -72,6 +72,30 @@ riavvia_segnati() {
   rm -f "$file"
 }
 
+# "Riavvia" nella pagina Controllo servizi di Cerca: Cerca lascia il file richieste/riavvia-<servizio>,
+# il controllo di ogni minuto (timer del disco) riavvia il servizio e scrive l'esito in richieste/riavvii.log
+RICHIESTE="richieste"
+rispondi_richieste_riavvio() {
+  local cartella="$MEDIABOX_DIR/$RICHIESTE" fatti f servizio servizi esito
+  fatti="$cartella/riavvii.log"
+  compgen -G "$cartella/riavvia-*" >/dev/null || return 0
+  servizi="$(compose config --services 2>/dev/null)" || return 0
+  for f in "$cartella"/riavvia-*; do
+    servizio="${f##*/riavvia-}"
+    rm -f "$f"
+    # il nome arriva da una pagina web: solo i servizi di mediabox, scritti in modo semplice
+    [[ "$servizio" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || continue
+    grep -qxF -- "$servizio" <<<"$servizi" || continue
+    if compose restart "$servizio" >/dev/null 2>&1; then esito=ok; else esito=errore; fi
+    printf '%s\t%s\t%s\n' "$(date +%s)" "$servizio" "$esito" >> "$fatti"
+    info "Riavvio di $servizio chiesto dalla pagina: $esito"
+  done
+  # il registro resta corto
+  if (( $(wc -l < "$fatti") > 100 )); then
+    tail -n 50 "$fatti" > "$fatti.nuovo" && mv "$fatti.nuovo" "$fatti"
+  fi
+}
+
 # Scarica le immagini una alla volta: la pagina nel browser mostra "3 di 12"
 scarica_immagini() {
   local immagini=() i=0 immagine

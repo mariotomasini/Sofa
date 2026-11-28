@@ -1069,3 +1069,10 @@ def test_piano_soulseek_non_riconfigura_niente():
 
     p = piano({"WITH_SOULSEEK"})
     assert p.configura == [] and p.prepara
+
+
+def test_cartella_delle_richieste_di_riavvio(cartella):
+    genera(Impostazioni.carica(cartella), cartella)
+    # la crea genera, con l'utente di mediabox: creata da Docker sarebbe di root e Cerca non ci scriverebbe
+    assert (cartella / "richieste").is_dir()
+    assert "      - ../richieste:/richieste\n" in (cartella / "generato" / "docker-compose.yml").read_text()

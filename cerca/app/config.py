@@ -71,6 +71,8 @@ class Config:
     ntfy_server: str = field(default_factory=lambda: _env("NTFY_SERVER", "https://ntfy.sh").rstrip("/"))
     indirizzo_pubblico: str = field(default_factory=lambda: _env("INDIRIZZO_PUBBLICO", "http://mediabox.local"))
     cartella_dati: Path = field(default_factory=lambda: Path(_env("CARTELLA_DATI", "/dati")))
+    # le richieste di riavvio della pagina Controllo servizi (le esegue il PC)
+    cartella_richieste: Path = field(default_factory=lambda: Path(_env("CARTELLA_RICHIESTE", "/richieste")))
     cartella_download: Path = field(default_factory=lambda: Path(_env("CARTELLA_DOWNLOAD", "/data/downloads")))
     min_fonti: int = field(default_factory=lambda: _numero(_env("MIN_FONTI", "3"), 3))
     cartella_musica: str = field(default_factory=lambda: _env("CARTELLA_MUSICA", "/data/media/musica"))
