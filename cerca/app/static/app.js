@@ -1106,11 +1106,19 @@ async function avviaDiagnosi() {
         `<div><strong>${esc(r.nome)}</strong> <span class="sottotitolo">serve per ${esc(r.a_cosa_serve)}</span>` +
         `<p>${esc(r.messaggio)}</p>` +
         (r.cosa_fare ? `<p class="cosa-fare">${esc(r.cosa_fare)}</p>` : "") +
-        htmlStorico(storicoServizio(r.nome, r.stato)) + "</div>" +
+        htmlStorico(storicoServizio(r.nome, r.stato)) + htmlRiavvio(r, d) + "</div>" +
         `<span class="tempo">${r.millisecondi ? `${(r.millisecondi / 1000).toFixed(1).replace(".", ",")} s` : ""}</span></li>`).join("");
       const male = d.risultati.filter((r) => r.stato === "errore").map((r) => r.nome);
       riassunto.textContent = d.tutto_ok ? "Tutto a posto: tutti i servizi rispondono"
         : male.length ? `Non rispondono: ${male.join(", ")}` : "Rispondono tutti, ma qualcuno è lento";
+      if (d.riavvii && d.riavvii.length) {
+        elenco.insertAdjacentHTML("beforeend",
+          `<li class="servizio-stato ok"><span class="icona-stato">${iconaAnimata("pronto")}</span><div>` +
+          `<strong>Ultimi riavvii</strong> <span class="sottotitolo">dal pulsante "Riavvia"</span><ul class="registro-riavvii">` +
+          d.riavvii.map((x) => `<li>${esc(new Date(x.quando * 1000).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }))}` +
+            ` · ${esc(x.servizio)} · ${x.esito === "ok" ? "riavviato" : "non riuscito: sul PC scrivi \"mediabox logs " + esc(x.servizio) + "\""}</li>`).join("") +
+          '</ul></div><span class="tempo"></span></li>');
+      }
       const b = d.ultimo_blocco;
       if (b) {
         const quando = new Date(b.quando).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
@@ -1127,7 +1135,31 @@ async function avviaDiagnosi() {
     bottone.disabled = false;
   }
   bottone.addEventListener("click", controlla);
+  // "Riavvia": il PC lo fa entro un minuto, poi si ricontrolla da soli
+  elenco.addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button[data-riavvia]");
+    if (!b) return;
+    b.disabled = true;
+    try {
+      const r = await inviaJSON("/api/diagnosi/riavvia", { servizio: b.dataset.riavvia });
+      b.textContent = "Riavvio chiesto…";
+      avviso(r.messaggio);
+      clearTimeout(avviaDiagnosi.ricontrollo);
+      avviaDiagnosi.ricontrollo = setTimeout(controlla, 75000);
+    } catch (e) {
+      b.disabled = false;
+      avviso(e.errore || "Non riesco a chiedere il riavvio.", true);
+    }
+  });
   controlla();
+}
+
+function htmlRiavvio(r, d) {
+  if (!d.riavvio || !r.servizio) return "";
+  if ((d.in_riavvio || []).includes(r.servizio)) {
+    return '<p class="azioni-servizio"><button class="secondario" disabled>Riavvio in arrivo (entro un minuto)…</button></p>';
+  }
+  return `<p class="azioni-servizio"><button class="${r.stato === "errore" ? "" : "secondario"}" data-riavvia="${esc(r.servizio)}">Riavvia</button></p>`;
 }
 
 // --- Musica: home, artista, album, ricerca e mini-lettore delle anteprime da 30 secondi ----------

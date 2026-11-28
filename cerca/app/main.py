@@ -25,7 +25,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from . import diagnosi
+from . import diagnosi, riavvii
 from . import home as home_netflix
 from .accesso import COOKIE as COOKIE_UTENTE
 from .accesso import DURATA as DURATA_ACCESSO
@@ -806,7 +806,28 @@ async def api_diagnosi(request: Request):
     s = servizi(request)
     esito = await diagnosi.controlla(s.config, s.client)
     esito["ultimo_blocco"] = await asyncio.to_thread(ultimo_blocco, s.config.cartella_dati)
+    # il pulsante "Riavvia" (solo per l'amministratore), le richieste ancora da fare e gli ultimi riavvii
+    cartella = s.config.cartella_richieste
+    esito["riavvio"] = e_admin(request) and await asyncio.to_thread(cartella.is_dir)
+    esito["in_riavvio"] = await asyncio.to_thread(riavvii.in_attesa, cartella)
+    esito["riavvii"] = await asyncio.to_thread(riavvii.registro, cartella)
     return esito
+
+
+class RichiestaRiavvio(BaseModel):
+    servizio: str = Field(max_length=40)
+
+
+@app.post("/api/diagnosi/riavvia")
+async def api_diagnosi_riavvia(request: Request, dati: RichiestaRiavvio):
+    """Chiede al PC di riavviare un servizio: lo fa entro un minuto."""
+    s = servizi(request)
+    if not e_admin(request):
+        return JSONResponse({"errore": "Solo l'amministratore può riavviare i servizi."}, status_code=403)
+    if dati.servizio not in diagnosi.riavviabili(s.config):
+        return JSONResponse({"errore": "Questo servizio non si può riavviare da qui."}, status_code=400)
+    await asyncio.to_thread(riavvii.chiedi, s.config.cartella_richieste, dati.servizio)
+    return {"messaggio": f"Riavvio chiesto: il PC riavvia {dati.servizio} entro un minuto."}
 
 
 @app.get("/api/generi")

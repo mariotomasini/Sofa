@@ -59,5 +59,26 @@ nuova="$prova/altro/mediabox"
 printf 'MEDIA_DIR=%s\n' "$nuova" > "$ENV_FILE"
 verifica "una cartella appena scelta si può creare" '( assicura_cartella "$nuova" ) && [[ -d "$nuova" ]]'
 
+# "Riavvia" nella pagina Controllo servizi: il controllo di ogni minuto esegue le richieste di Cerca
+richieste="$MEDIABOX_DIR/richieste"
+mkdir -p "$richieste"
+compose() {
+  echo "compose $*" >> "$registro"
+  case "$1" in
+    config) printf 'cerca\nradarr\nslskd\n' ;;
+    restart) [[ "$2" != radarr ]] ;;  # radarr non riparte
+  esac
+}
+: > "$registro"
+touch "$richieste/riavvia-slskd" "$richieste/riavvia-radarr" "$richieste/riavvia-caddy" "$richieste/riavvia-..x"
+rispondi_richieste_riavvio >/dev/null
+verifica "riavvio chiesto dalla pagina: eseguito" 'grep -qx "compose restart slskd" "$registro"'
+verifica "solo i servizi di mediabox" '! grep -q "restart caddy\|restart \.\." "$registro"'
+verifica "le richieste non restano" '! compgen -G "$richieste/riavvia-*" >/dev/null'
+verifica "l'esito finisce nel registro" 'grep -q "	slskd	ok$" "$richieste/riavvii.log" && grep -q "	radarr	errore$" "$richieste/riavvii.log"'
+: > "$registro"
+rispondi_richieste_riavvio >/dev/null
+verifica "senza richieste non si tocca niente" '[[ ! -s "$registro" ]]'
+
 if ((fallimenti)); then echo "✘ $fallimenti test falliti"; exit 1; fi
-echo "✔ Test del disco dei media"
+echo "✔ Test del disco dei media e dei riavvii dalla pagina"

@@ -26,6 +26,7 @@ CARTELLE_DATI = [
     "downloads/sonarr",
     "downloads/lidarr",
     "downloads/soulseek",
+    "downloads/soulseek-incompleti",  # i file a metà di slskd: senza questa cartella slskd non parte
     "media/film",
     "media/serie",
     "media/anime",

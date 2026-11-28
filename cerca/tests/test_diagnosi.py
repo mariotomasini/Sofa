@@ -127,3 +127,22 @@ def test_sentinella(caplog, monkeypatch):
     assert s.controlla() == ""  # l'avviso si scrive una volta sola
     adesso[0] = 200
     assert s.controlla() == "riavvio" and uscite == [1]
+
+
+def test_soulseek_acceso_ma_scollegato():
+    stati = {"stato": {"state": "Disconnected", "isConnected": False, "isLoggedIn": False}}
+
+    def gestore(r: httpx.Request) -> httpx.Response:
+        if r.url.host == "slskd":
+            return httpx.Response(200, json={"server": stati["stato"]})
+        return httpx.Response(200, json={})
+
+    async def prova():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(gestore)) as client:
+            return await diagnosi._soulseek(client, config(soulseek_url="http://slskd:5030/soulseek"))
+
+    r = asyncio.run(prova())
+    assert r.stato == "errore" and "non è collegato" in r.messaggio and r.servizio == "slskd"
+    assert "SOULSEEK_UTENTE" in r.cosa_fare
+    stati["stato"] = {"state": "Connected, LoggedIn", "isConnected": True, "isLoggedIn": True}
+    assert asyncio.run(prova()).stato == "ok"
