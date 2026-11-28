@@ -3,7 +3,14 @@ import json
 
 from app.config import Config
 from app.db import Archivio
-from app.puntate_italiane import PuntateItaliane, ricorda_titoli, scegli, titoli_ricordati
+from app.puntate_italiane import (
+    PuntateItaliane,
+    da_annullare,
+    in_altra_lingua,
+    ricorda_titoli,
+    scegli,
+    titoli_ricordati,
+)
 
 
 def ris(id_, titolo, contenuto, seed=20, poche=False):
@@ -95,3 +102,68 @@ def test_giro_scarica_la_puntata_nuova_e_non_la_ripete(tmp_path, monkeypatch):
     assert "1" in json.loads(a.stato_leggi("puntate_italiane"))["avviate"]
     # al giro dopo la puntata è già avviata: niente doppioni
     assert asyncio.run(p.giro()) == 0 and len(download.avviati) == 1
+
+
+# --- puntate che Sonarr sta scaricando in un'altra lingua ------------------------------------
+
+def coda(id_voce, puntata, lingua, scaricato=0.3, hash_="h", stato="downloading"):
+    return {"id": id_voce, "episodeId": puntata, "downloadId": hash_, "status": stato,
+            "trackedDownloadState": "downloading", "size": 1000, "sizeleft": int(1000 * (1 - scaricato)),
+            "languages": [{"name": lingua}] if lingua else [], "customFormats": []}
+
+
+def test_in_altra_lingua():
+    lingue = ("it", "en")
+    assert in_altra_lingua(coda(1, 1, "English"), lingue)
+    assert not in_altra_lingua(coda(1, 1, "Italian"), lingue)
+    assert not in_altra_lingua(coda(1, 1, ""), lingue)  # lingua sconosciuta (un MULTi): non si tocca
+    importando = {**coda(1, 1, "English"), "trackedDownloadState": "importPending"}
+    assert not in_altra_lingua(importando, lingue)  # già scaricato: lo sostituirà dopo
+
+
+def test_da_annullare_stagioni_intere_e_quasi_finiti():
+    voci = [coda(10, 1, "English", hash_="a"),
+            coda(11, 2, "English", hash_="b"), coda(12, 3, "English", hash_="b"),  # stagione: due puntate
+            coda(13, 4, "English", hash_="c", scaricato=0.95)]  # quasi finito
+    assert da_annullare(voci, {1, 2}) == [10]  # la stagione solo se le copre tutte
+    assert da_annullare(voci, {1, 2, 3, 4}) == [10, 11, 12]  # il quasi finito si lascia arrivare
+
+
+class SerieInDownload(FintaSerie):
+    def __init__(self):
+        self.tolte = []
+
+    async def _api(self, metodo, percorso, **kw):
+        if metodo == "DELETE":
+            self.tolte.append((percorso, kw["params"]["blocklist"]))
+            return None
+        if percorso == "queue":
+            return {"records": [coda(30, 3, "English")], "totalRecords": 1}
+        if percorso == "wanted/missing":
+            serie = {"id": 7, "title": "The Sea Beyond", "alternateTitles": [], "images": []}
+            return {"records": [{"id": 3, "seriesId": 7, "seasonNumber": 5, "episodeNumber": 2, "series": serie}],
+                    "totalRecords": 1}
+        raise AssertionError(percorso)
+
+
+class ProwlarrPuntata2(FintoProwlarr):
+    async def cerca_serie(self, serie_id, titoli):
+        return {"risultati": [ris("y", "Mare.Fuori.S05E02.iTALiAN.1080p", "Stagione 5 · Episodio 2")]}
+
+
+def test_in_download_in_inglese_parte_quella_italiana_e_si_annulla_l_altra(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROWLARR_API_KEY", "k")
+    a = Archivio(tmp_path / "c.db")
+    serie, download = SerieInDownload(), FintoDownload()
+    p = PuntateItaliane(Config(), a, serie, ProwlarrPuntata2(), download)
+    assert asyncio.run(p.giro(solo_in_download=True)) == 1
+    assert download.avviati[0]["titolo"].endswith("Stagione 5 · Episodio 2")
+    assert serie.tolte == [("queue/30", "true")]
+
+
+def test_giro_veloce_non_cerca_le_mancanti(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROWLARR_API_KEY", "k")
+    a = Archivio(tmp_path / "c.db")
+    download = FintoDownload()
+    p = PuntateItaliane(Config(), a, FintaSerie(), FintoProwlarr(), download)
+    assert asyncio.run(p.giro(solo_in_download=True)) == 0 and not download.avviati

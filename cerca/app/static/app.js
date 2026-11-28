@@ -404,7 +404,10 @@ function etichettaFonte(x) {
 
 function htmlAutomatico(x, inCorso) {
   const nota = !inCorso && !x.preferita
-    ? `<span class="sottotitolo">Lo sostituisco da solo appena esce in ${esc(x.lingua_preferita.toLowerCase())}.</span>` : "";
+    ? `<span class="sottotitolo">Lo sostituisco da solo appena esce in ${esc(x.lingua_preferita.toLowerCase())}.</span>`
+    : inCorso && x.tipo === "serie" && !x.senza_lingua && x.lingua && !x.preferita && x.lingua !== "lingua sconosciuta"
+      ? `<span class="sottotitolo">Intanto cerco la versione in ${esc(x.lingua_preferita.toLowerCase())}: se la trovo, parte quella al posto di questa.</span>`
+      : "";
   const dati = `data-tipo="${esc(x.tipo)}" data-ids="${esc((x.ids || []).join(","))}"`;
   const azioni = inCorso
     ? (x.anticipabile ? `<button class="secondario" data-prima="${esc(x.hash)}">Scarica prima questa</button>` : "") +
