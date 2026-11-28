@@ -540,6 +540,35 @@ div.errore p, .nota p { margin: 2px 0 0; color: var(--testo-2); }
 .chiudi-x svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .dettaglio-testa, .serie-testa { padding-right: 48px; }
 .dettaglio-azioni { margin-top: 0; }
+
+/* priorità di un download: quattro scelte con l'indicatore che scorre (come .chip-vista) */
+.dettaglio-priorita { display: grid; gap: 8px; }
+.dettaglio-priorita .titolo-priorita { color: var(--tenue); font-size: .8rem; }
+.scelta-priorita { display: flex; margin-left: 0; }
+.scelta-priorita > .chip { all: unset; box-sizing: border-box; position: relative; z-index: 1; display: flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 6px;
+  height: 36px; padding: 0 10px; border-radius: 9px; cursor: pointer; color: var(--testo-2); font-size: .9rem; white-space: nowrap;
+  transition: color .2s var(--curva); }
+/* i pulsanti di Cerca diventano bianchi sotto il mouse: qui no, il colore lo dà l'indicatore */
+.scelta-priorita > button.chip:hover:not(:disabled), .scelta-priorita > button.chip:active:not(:disabled) { background: transparent; transform: none; }
+.scelta-priorita > .chip:hover { color: var(--testo); }
+.scelta-priorita > .chip:focus-visible { outline: var(--focus); outline-offset: 2px; }
+.scelta-priorita > .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex-shrink: 0; transition: background .2s var(--curva); }
+.scelta-priorita > .chip[aria-checked="true"] { color: var(--su-c, var(--testo)); }
+.scelta-priorita > .chip[aria-checked="true"] i { background: currentColor; }
+.scelta-priorita:not(.con-indicatore) > .chip[aria-checked="true"] { background: var(--c); }
+.scelta-priorita[data-occupato] { cursor: progress; }
+.priorita-urgentissimo { --c: var(--rosso); --su-c: #2b0607; }
+.priorita-urgente { --c: var(--lampada); --su-c: var(--su-lampada); }
+.priorita-medio { --c: var(--rialzo-2); --su-c: var(--testo); }
+.priorita-basso { --c: var(--linea-2); --su-c: var(--testo); }
+.dettaglio-priorita .spiega { margin: 0; color: var(--tenue); font-size: .85rem; }
+/* sulla copertina: solo se non è "medio" */
+.badge-priorita { position: absolute; bottom: 6px; left: 6px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 7px;
+  background: rgb(18 17 15 / .84); color: var(--testo); font: 500 .72rem var(--mono); }
+.badge-priorita i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.badge-priorita.priorita-urgentissimo, .badge-priorita.priorita-urgente { background: var(--c); color: var(--su-c); }
+.badge-priorita.priorita-urgentissimo i, .badge-priorita.priorita-urgente i { background: currentColor; }
+@media (max-width: 480px) { .scelta-priorita > .chip { font-size: .82rem; padding: 0 6px; gap: 0; } .scelta-priorita > .chip i { display: none; } }
 #dettaglio-download { width: min(680px, 94vw); max-height: 90vh; max-height: 90dvh; overflow: auto; }
 .salotto-vuoto { display: grid; justify-items: center; text-align: center; padding: 32px 16px 8px; }
 .salotto { width: min(360px, 100%); height: auto; overflow: visible; }

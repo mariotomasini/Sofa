@@ -20,6 +20,7 @@ from .config import Config
 from .db import Archivio
 from .jellyfin import Jellyfin
 from .musica_download import file_da_saltare
+from .priorita_download import LENTO, PREDEFINITO, TurnoConPriorita, valore
 from .qbittorrent import STATI_ERRORE, STATI_FINITI, STATI_IN_MOVIMENTO, QBittorrent
 from .radarr import Radarr
 from .rete import ErroreServizio, scarica_torrent
@@ -151,7 +152,10 @@ class GestoreDownload:
         # fonte → funzione che dà il link vero (e le intestazioni) al momento di scaricare:
         # i link dei siti degli anime scadono, quindi si chiedono a ogni partenza (li imposta main.py)
         self.risolutori: dict = {}
-        self._turni = {fonte: asyncio.Semaphore(n) for fonte, n in CONTEMPORANEI.items()}
+        # nelle code dei siti (pochi alla volta) entra prima il più urgente
+        self._turni = {fonte: TurnoConPriorita(n) for fonte, n in CONTEMPORANEI.items()}
+        self.priorita = None  # PrioritaDownload: la imposta main.py
+        self._http_attivi: set[int] = set()  # download diretti che stanno scaricando adesso
 
     def _sottofondo(self, coro) -> asyncio.Task:
         """Avvia un compito in sottofondo tenendolo in vita fino alla fine, e ne registra gli errori."""
@@ -397,9 +401,17 @@ class GestoreDownload:
             return
         if turno.locked():
             self.archivio.aggiorna_download(id_download, messaggio="In coda: parte appena finisce un'altra puntata.")
-        async with turno:
+        async with turno.turno(lambda: self._livello(id_download)):
             self.archivio.aggiorna_download(id_download, messaggio="")
             await self._scarica_http_ora(id_download, voce)
+
+    def http_attivi(self) -> set[int]:
+        """I download diretti che stanno scaricando adesso (non quelli in coda per il loro turno)."""
+        return set(self._http_attivi)
+
+    def _livello(self, id_download: int) -> int:
+        voce = self.archivio.download(id_download) if self.priorita else None
+        return self.priorita.livello_download(voce) if voce else valore(PREDEFINITO)
 
     async def _link(self, voce: dict) -> tuple[str, dict]:
         risolvi = self.risolutori.get(voce.get("fonte") or "")
@@ -409,6 +421,20 @@ class GestoreDownload:
         destinazione = Path(voce["percorso"])
         parziale = destinazione.with_name(destinazione.name + ".part")
         destinazione.parent.mkdir(parents=True, exist_ok=True)
+        self._http_attivi.add(id_download)
+        try:
+            finito = await self._scarica_http_tentativi(id_download, voce, parziale)
+        finally:
+            self._http_attivi.discard(id_download)
+        if not finito:
+            return
+        parziale.replace(destinazione)
+        self._compiti.pop(id_download, None)  # da qui "Annulla" non interrompe più l'importazione
+        self.archivio.aggiorna_download(id_download, stato="completato", velocita=0)
+        await self._passa_a_radarr(id_download)
+
+    async def _scarica_http_tentativi(self, id_download: int, voce: dict, parziale: Path) -> bool:
+        """True se il file è arrivato tutto; False se si è fermato (errore, o passato a Radarr)."""
         tentativi = giro = 0
         while True:
             gia_scaricati = parziale.stat().st_size if parziale.exists() else 0
@@ -419,7 +445,7 @@ class GestoreDownload:
                 else:
                     await self._scarica_flusso(id_download, url, intestazioni, parziale, gia_scaricati,
                                                voce.get("totale") or 0)
-                break
+                return True
             except asyncio.CancelledError:
                 raise
             except (httpx.HTTPError, OSError, ErroreServizio, DownloadIncompleto) as exc:
@@ -430,11 +456,11 @@ class GestoreDownload:
                 log.warning("Download %s interrotto (%s), tentativo %s", id_download, exc, tentativi)
                 if tentativi >= MAX_TENTATIVI:
                     if await self._riserva_radarr(voce):
-                        return
+                        return False
                     messaggio = (f"{exc.cosa} {exc.cosa_fare}".strip() if isinstance(exc, ErroreServizio) else
                                  "Il download si è interrotto più volte. Premi \"Riprova\": riparte da dove era.")
                     self.archivio.aggiorna_download(id_download, stato="errore", velocita=0, messaggio=messaggio)
-                    return
+                    return False
                 if tentativi % CAMBIO_SITO == 0 and fonti_ruotate(str(voce.get("url") or ""), 1) != voce.get("url"):
                     # il sito non scarica (non solo il link): si passa a quello di riserva, da capo
                     # (un altro sito ha un altro file: non si può continuare il pezzo già scaricato)
@@ -443,10 +469,6 @@ class GestoreDownload:
                         parziale.unlink()
                     log.info("Download %s: provo il sito di riserva", id_download)
                 await asyncio.sleep(10 * tentativi)
-        parziale.replace(destinazione)
-        self._compiti.pop(id_download, None)  # da qui "Annulla" non interrompe più l'importazione
-        self.archivio.aggiorna_download(id_download, stato="completato", velocita=0)
-        await self._passa_a_radarr(id_download)
 
     async def _scarica_flusso(self, id_download: int, url: str, intestazioni: dict, parziale: Path,
                               gia_scaricati: int, totale_noto: int) -> None:
@@ -490,6 +512,9 @@ class GestoreDownload:
                     async for blocco in r.aiter_bytes():
                         in_memoria += blocco
                         scaricati += len(blocco)
+                        if self.priorita and self.priorita.rallentato(id_download):
+                            # c'è qualcosa di più urgente: si va al minimo, senza chiudere la connessione
+                            await asyncio.sleep(len(blocco) / LENTO)
                         if len(in_memoria) >= BLOCCO_SCRITTURA:
                             await asyncio.to_thread(f.write, bytes(in_memoria))
                             in_memoria.clear()
@@ -782,6 +807,8 @@ class GestoreDownload:
                 torrent = await self.qbit.tutti()
                 await self._adotta_torrent_esterni(torrent)
                 await self._controlla_torrent(torrent)
+                if self.priorita is not None:
+                    await self.priorita.applica(torrent, self.http_attivi())
             except ErroreServizio as exc:
                 log.info("qBittorrent non disponibile: %s", exc.cosa)
             except Exception:  # noqa: BLE001

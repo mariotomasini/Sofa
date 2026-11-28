@@ -448,13 +448,38 @@ function htmlStatoFilm(d) {
 const COLORE_STATO = { problema: "problema", download: "attivo", importazione: "attivo", coda: "attesa",
   da_associare: "problema", cerco: "attesa", non_uscito: "attesa", attesa: "attesa", pronto: "pronto" };
 
+// priorità di una scheda: urgentissimo, urgente, medio (per tutti, se non la cambi), basso
+const PRIORITA = [
+  ["urgentissimo", "Urgentissimo", "Va a tutta velocità: tutto il resto scende al minimo finché non finisce."],
+  ["urgente", "Urgente", "Passa davanti ai medi e ai bassi, che rallentano finché non finisce."],
+  ["medio", "Medio", "Scarica insieme agli altri, come sempre."],
+  ["basso", "Basso", "Va al minimo finché c'è qualcosa di più importante da scaricare."],
+];
+
+function htmlBadgePriorita(g) {
+  if (!g.priorita || g.priorita === "medio" || !g.priorita_modificabile) return "";
+  const [, nome] = PRIORITA.find(([v]) => v === g.priorita) || [];
+  return nome ? `<span class="badge-priorita priorita-${esc(g.priorita)}"><i></i>${esc(nome)}</span>` : "";
+}
+
+function htmlPriorita(g) {
+  if (!g.priorita_modificabile) return "";
+  const scelta = PRIORITA.find(([v]) => v === g.priorita) || PRIORITA[2];
+  const chi = g.tipo === "serie" ? "tutte le puntate di questa serie, anche quelle che arriveranno" : "questo download";
+  return `<span class="titolo-priorita" id="titolo-priorita">Priorità per ${chi}</span>` +
+    `<div class="chip-vista scelta-priorita" role="radiogroup" aria-labelledby="titolo-priorita" data-gruppo="${esc(g.chiave)}">` +
+    PRIORITA.map(([v, nome]) => `<button type="button" class="chip priorita-${v}" role="radio" data-valore="${v}" ` +
+      `aria-checked="${v === scelta[0]}" tabindex="${v === scelta[0] ? 0 : -1}"><i></i>${nome}</button>`).join("") +
+    `</div><p class="spiega">${esc(scelta[2])}</p>`;
+}
+
 function htmlSchedaDownload(g) {
   const copertina = g.poster ? `<img src="${esc(g.poster)}" alt="" loading="lazy">` : htmlSenzaPoster(g.titolo, "");
   const barra = g.stato === "download" || g.stato === "importazione"
     ? htmlPellicola(g.percentuale, { viva: true }) : "";
   const quante = g.tipo === "serie" && g.quante > 1 ? `<span class="conta-puntate">${g.quante}</span>` : "";
   return `<button type="button" class="scheda-download colore-${COLORE_STATO[g.stato] || "attesa"}" data-gruppo="${esc(g.chiave)}" data-stato="${esc(g.stato)}">` +
-    `<span class="poster">${copertina}${quante}</span>` +
+    `<span class="poster">${copertina}${quante}${htmlBadgePriorita(g)}</span>` +
     `<span class="titolo">${esc(g.titolo)}</span>` +
     `<span class="stato-breve">${iconaAnimata(g.stato)}${esc(g.stato_testo)}</span>${barra}</button>`;
 }
@@ -530,7 +555,9 @@ function avviaPaginaDownload() {
       if (!dettaglio.open || dettaglio._vuoto) return;
       dettaglio._vuoto = true;
       const azioni = document.getElementById("dettaglio-azioni"), voci = document.getElementById("dettaglio-voci");
+      const priorita = document.getElementById("dettaglio-priorita");
       azioni.hidden = true; azioni._html = ""; voci._html = "";
+      priorita.hidden = true; priorita._html = ""; priorita.innerHTML = "";
       document.getElementById("dettaglio-stato").textContent = "Niente più da scaricare";
       voci.innerHTML = `<div class="dettaglio-vuoto">${iconaAnimata("pronto")}<p>Fatto: qui non resta niente in coda.</p>` +
         "<p class=\"sottotitolo\">Quello che è già in Jellyfin resta.</p></div>";
@@ -544,6 +571,31 @@ function avviaPaginaDownload() {
     if (g.velocita) pezzi.push(`${dimensione(g.velocita)}/s`);
     if (g.rimanente) pezzi.push(`mancano ${tempoRimanente(g.rimanente)}`);
     document.getElementById("dettaglio-stato").textContent = pezzi.join(" · ");
+    const priorita = document.getElementById("dettaglio-priorita");
+    const htmlPrio = htmlPriorita(g);
+    // si ridisegna solo se cambia la scheda o la priorità: mentre scorre l'indicatore non si tocca
+    if (priorita._html !== htmlPrio && !priorita.querySelector("[data-occupato]")) {
+      priorita._html = htmlPrio;
+      priorita.innerHTML = htmlPrio;
+      priorita.hidden = !htmlPrio;
+      const scelta = priorita.querySelector(".scelta-priorita");
+      sceltaScorrevole(scelta, async (livello) => {
+        const spiega = priorita.querySelector(".spiega");
+        const chiave = scelta.dataset.gruppo;
+        const attuale = gruppi.find((x) => x.chiave === chiave) || g;
+        spiega.textContent = (PRIORITA.find(([v]) => v === livello) || [])[2] || "";
+        try {
+          avviso((await inviaJSON("/api/download/priorita", { gruppo: chiave, livello })).messaggio);
+        } catch (e) {
+          spiega.textContent = (PRIORITA.find(([v]) => v === attuale.priorita) || PRIORITA[2])[2];
+          avviso(e.errore + " " + (e.cosa_fare || ""), true);
+          throw e;
+        }
+        attuale.priorita = livello;
+        priorita._html = htmlPriorita(attuale);  // è già così sullo schermo: niente da ridisegnare
+        aggiorna();
+      });
+    }
     const azioni = document.getElementById("dettaglio-azioni");
     const htmlAzioni = htmlAzioniGruppo(g);
     if (azioni._html !== htmlAzioni) {

@@ -13,6 +13,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlencode
 
 import httpx
@@ -58,6 +59,8 @@ from .musica import Musica
 from .musica_download import ScaricaMusica
 from .navidrome import Navidrome, credenziali
 from .ordine_download import OrdineDownload, posizioni
+from .priorita_download import PrioritaDownload
+from .priorita_download import valore as valore_priorita
 from .prowlarr import Prowlarr, contenuto
 from .pulizia import Pulizia
 from .puntate_italiane import PuntateItaliane, ricorda_titoli
@@ -119,7 +122,9 @@ class Servizi:
         self.automatici = Automatici(config, self.radarr, self.serie, self.qbit)
         self.avvisi_italiano = AvvisiItaliano(config, self.archivio, self.radarr, self.serie, self.avvisami.notifica)
         self.automatici.avvisi = self.avvisi_italiano
-        self.ordine = OrdineDownload(self.archivio, self.qbit)
+        self.priorita = PrioritaDownload(self.archivio, self.qbit, self.automatici)
+        self.download.priorita = self.priorita
+        self.ordine = OrdineDownload(self.archivio, self.qbit, self.priorita)
         self.puntate_italiane = PuntateItaliane(config, self.archivio, self.serie, self.prowlarr, self.download)
         # le fonti dirette degli anime: link HTTP, preferiti ai torrent
         self.siti_anime = {"animeunity": AnimeUnity(config), "animeworld": AnimeWorld(config),
@@ -183,6 +188,7 @@ async def ciclo_di_vita(app: FastAPI):
             asyncio.create_task(dopo(90, servizi.serie.sorveglia_importazioni(servizi.jellyfin))),
             asyncio.create_task(servizi.automatici.ricerca_notturna()),
             asyncio.create_task(dopo(45, servizi.ordine.ciclo())),
+            asyncio.create_task(dopo(50, servizi.priorita.ciclo())),
             asyncio.create_task(dopo(180, servizi.automatici.ciclo_tracce())),
             asyncio.create_task(dopo(120, servizi.avvisi_italiano.ciclo())),
             asyncio.create_task(dopo(150, servizi.importa_musica.ciclo())),
@@ -1266,8 +1272,39 @@ async def api_download_gruppi(request: Request):
         cerca = con_coda_qbit(cerca, torrent, {h.lower(): p for h, p in posizioni(torrent).items()})
     except Exception:  # noqa: BLE001 - senza qBittorrent si mostra lo stato salvato
         pass
-    return {"gruppi": raggruppa(coda, attesa, cerca, s.automatici.preferita), "lingua_preferita": s.automatici.preferita,
-            "novita": s.avvisi_italiano.recenti()}
+    s.priorita.ricorda_coda(coda)  # così i torrent di Radarr/Sonarr sanno subito la priorità della loro scheda
+
+    def priorita(chiave: str) -> tuple[str, int]:
+        livello = s.priorita.livello(chiave)
+        return livello, valore_priorita(livello)
+
+    gruppi = raggruppa(coda, attesa, cerca, s.automatici.preferita, priorita=priorita)
+    s.priorita.visti({g["chiave"] for g in gruppi})
+    return {"gruppi": gruppi, "lingua_preferita": s.automatici.preferita, "novita": s.avvisi_italiano.recenti()}
+
+
+class Priorita(BaseModel):
+    gruppo: str = Field(min_length=1, max_length=200)
+    livello: Literal["basso", "medio", "urgente", "urgentissimo"]
+
+
+SPIEGA_PRIORITA = {
+    "urgentissimo": "va a tutta velocità e tutto il resto scende al minimo finché non finisce.",
+    "urgente": "passa davanti ai medi e ai bassi, che rallentano finché non finisce.",
+    "medio": "scarica insieme agli altri, come sempre.",
+    "basso": "va al minimo finché c'è qualcosa di più importante da scaricare.",
+}
+
+
+@app.post("/api/download/priorita")
+async def api_download_priorita(request: Request, corpo: Priorita):
+    """La priorità di una scheda (un film, o una serie con tutte le sue puntate)."""
+    s = servizi(request)
+    await asyncio.to_thread(s.priorita.imposta, corpo.gruppo, corpo.livello)
+    with contextlib.suppress(Exception):  # subito, senza aspettare il prossimo giro (15 secondi)
+        await s.priorita.applica(await s.qbit.tutti(), s.download.http_attivi())
+    nome = corpo.livello.capitalize()
+    return {"livello": corpo.livello, "messaggio": f"{nome}: {SPIEGA_PRIORITA[corpo.livello]}"}
 
 
 @app.post("/api/avvisi-lingua/visti")

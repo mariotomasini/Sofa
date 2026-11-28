@@ -266,6 +266,17 @@ Puoi anche aggiungere i torrent direttamente da **qBittorrent** con la categoria
 
 Per proteggerti da torrent falsi, qBittorrent **non scarica mai programmi** (`.exe`, `.bat`, `.scr`...).
 
+### Priorità dei download
+
+Nella pagina **Download** tocca una copertina: in alto scegli la priorità di quel film, o di tutta la serie (anche le puntate che arriveranno dopo).
+
+- **Urgentissimo**: va a tutta velocità e tutto il resto scende al minimo finché non finisce;
+- **Urgente**: passa davanti ai medi e ai bassi;
+- **Medio**: com'è sempre stato, tutti insieme. È la priorità di partenza di ogni download;
+- **Basso**: va al minimo finché c'è qualcosa di più importante da scaricare.
+
+Quelli rallentati non si fermano: restano collegati alle fonti e ripartono a tutta velocità appena il più urgente finisce. Un download urgente che per ora nessuno condivide non rallenta gli altri. Vale per i torrent (anche quelli di Radarr e Sonarr) e per i download diretti; nelle code dei siti degli anime passa avanti il più urgente. Sulle copertine un'etichetta mostra le priorità diverse da *Medio*.
+
 ### Upload ridotto al minimo
 
 qBittorrent è impostato in modo fisso così:

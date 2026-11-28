@@ -120,6 +120,13 @@ class QBittorrent:
         """Sposta il torrent in fondo alla coda dei download."""
         await self._richiesta("POST", "torrents/bottomPrio", data={"hashes": hash_torrent})
 
+    async def limita_download(self, hash_torrent: list[str], limite: int) -> None:
+        """Limite di velocità in byte al secondo (0 = nessun limite) per uno o più torrent."""
+        if not hash_torrent:
+            return
+        await self._richiesta("POST", "torrents/setDownloadLimit",
+                              data={"hashes": "|".join(hash_torrent), "limit": str(limite)})
+
     async def aggiungi_etichetta(self, hash_torrent: str, etichetta: str) -> None:
         await self._richiesta("POST", "torrents/addTags", data={"hashes": hash_torrent, "tags": etichetta})
 

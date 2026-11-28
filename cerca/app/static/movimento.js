@@ -268,6 +268,55 @@ function indicatoreScorrevole(nav) {
   });
 }
 
+// --- scelta con l'indicatore che scorre: come le schede qui sopra, ma con pulsanti (radio) -----
+// `quandoScegli(valore)` torna una promessa: se fallisce l'indicatore torna dov'era.
+function sceltaScorrevole(gruppo, quandoScegli) {
+  if (!gruppo || gruppo._scelta) return;
+  gruppo._scelta = true;
+  gruppo.insertAdjacentHTML("afterbegin", '<span class="indicatore" aria-hidden="true"></span>');
+  const ind = gruppo.querySelector(".indicatore");
+  const scelto = () => gruppo.querySelector('[aria-checked="true"]');
+  const metti = (el) => {
+    if (!el) return;
+    ind.style.width = `${el.offsetWidth}px`;
+    ind.style.transform = `translateX(${el.offsetLeft}px)`;
+    ind.style.background = getComputedStyle(el).getPropertyValue("--c").trim();
+  };
+  const segna = (el) => gruppo.querySelectorAll('[role="radio"]').forEach((b) => {
+    b.setAttribute("aria-checked", b === el ? "true" : "false");
+    b.tabIndex = b === el ? 0 : -1;
+  });
+  const vai = (el) => {
+    if (FERMO) { metti(el); return; }
+    G.to(ind, { x: el.offsetLeft, width: el.offsetWidth, background: getComputedStyle(el).getPropertyValue("--c").trim(),
+      duration: 0.28, ease: "power3.inOut", onStart: () => { ind.style.transform = ""; } });
+  };
+  requestAnimationFrame(() => metti(scelto()));
+  gruppo.classList.add("con-indicatore");
+  if ("ResizeObserver" in window) new ResizeObserver(() => { if (G) G.set(ind, { clearProps: "x" }); metti(scelto()); }).observe(gruppo);
+  const scegli = async (b) => {
+    const prima = scelto();
+    if (!b || b === prima || gruppo.dataset.occupato) return;
+    gruppo.dataset.occupato = "1";
+    segna(b);
+    vai(b);
+    try { await quandoScegli(b.dataset.valore); }
+    catch (e) { segna(prima); vai(prima); }
+    delete gruppo.dataset.occupato;
+  };
+  gruppo.addEventListener("click", (ev) => scegli(ev.target.closest('[role="radio"]')));
+  gruppo.addEventListener("keydown", (ev) => {  // frecce come in ogni gruppo di scelte
+    const tutti = [...gruppo.querySelectorAll('[role="radio"]')];
+    const i = tutti.indexOf(scelto());
+    const passo = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+    if (!passo || i < 0) return;
+    ev.preventDefault();
+    const b = tutti[(i + passo + tutti.length) % tutti.length];
+    b.focus();
+    scegli(b);
+  });
+}
+
 // --- passaggio dentro una piattaforma: un cerchio del suo colore si apre dal tasto premuto ----
 const FONDI_PIATTAFORMA = {
   nfx: "#141414", prv: "#0f171e", dnp: "#0e1121", mxx: "#050816", ntv: "#050a0d", skg: "#07070f", atp: "#000000",

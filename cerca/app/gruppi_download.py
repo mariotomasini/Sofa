@@ -19,6 +19,8 @@ DA_CERCA = {  # stati dei download di Cerca → stati della pagina
     "ricerca": "cerco", "in_corso": "download", "completato": "importazione", "importazione": "importazione",
     "importato": "pronto", "da_associare": "da_associare", "errore": "problema",
 }
+# stati in cui la priorità cambia qualcosa: sta scaricando, aspetta il suo turno o cerca una fonte
+DA_SCARICARE = {"download", "coda", "cerco", "non_uscito"}
 PRONTI_PER = 3 * 24 * 3600  # i download di Cerca già in Jellyfin restano in vista 3 giorni
 IN_CODA_QBIT = {"queuedDL", "pausedDL", "stoppedDL"}  # qBittorrent non l'ha ancora fatto partire
 
@@ -56,7 +58,7 @@ def _voce_cerca(d: dict) -> dict:
     return {**d, "origine": "cerca", "stato_pagina": stato, "voce": d.get("titolo", "")}
 
 
-def _chiave_cerca(d: dict) -> tuple[str, str]:
+def chiave_cerca(d: dict) -> tuple[str, str]:
     if d.get("serie"):
         titolo = (d.get("titolo") or "Serie").split(" · ")[0]
         return f"serie:{d['serie']}", titolo
@@ -103,8 +105,10 @@ def riassunto(voci: list[dict], lingua: str) -> str:
 
 
 def raggruppa(coda: list[dict], attesa: list[dict], cerca: list[dict], lingua: str = "Italiano",
-              adesso: float | None = None) -> list[dict]:
+              adesso: float | None = None, priorita=None) -> list[dict]:
+    """`priorita(chiave)` → (nome, valore) della priorità di una scheda; senza, tutte "medio"."""
     adesso = adesso or time.time()
+    priorita = priorita or (lambda _chiave: ("medio", 1))
     gruppi: dict[str, dict] = {}
 
     def aggiungi(chiave: str, titolo: str, tipo: str, poster: str, voce: dict) -> None:
@@ -122,7 +126,7 @@ def raggruppa(coda: list[dict], attesa: list[dict], cerca: list[dict], lingua: s
     for d in cerca:
         if d.get("stato") == "importato" and adesso - (d.get("aggiornato") or 0) > PRONTI_PER:
             continue
-        chiave, titolo = _chiave_cerca(d)
+        chiave, titolo = chiave_cerca(d)
         tipo = "serie" if d.get("serie") else "musica" if d.get("categoria") == "musica" else "film"
         aggiungi(chiave, titolo, tipo, d.get("poster", ""), _voce_cerca(d))
 
@@ -139,11 +143,16 @@ def raggruppa(coda: list[dict], attesa: list[dict], cerca: list[dict], lingua: s
             avanzamento = 100
         else:
             avanzamento = 0
+        livello, peso = priorita(g["chiave"])
         risultato.append({
             **g, "voci": voci, "stato": stato, "stato_testo": riassunto(voci, lingua),
+            "priorita": livello, "peso_priorita": peso,
+            "priorita_modificabile": any(v["stato_pagina"] in DA_SCARICARE for v in voci),
             "percentuale": round(avanzamento, 1),
             "velocita": sum(v.get("velocita") or 0 for v in attivi),
             "rimanente": max((v.get("rimanente") or 0 for v in attivi), default=0),
             "quante": sum(_puntate(v) for v in voci) if g["tipo"] == "serie" else len(voci),
         })
-    return sorted(risultato, key=lambda g: (ORDINE.index(g["stato"]) if g["stato"] in ORDINE else 99, g["titolo"].lower()))
+    # per stato; a parità, i più urgenti prima, poi per nome
+    return sorted(risultato, key=lambda g: (ORDINE.index(g["stato"]) if g["stato"] in ORDINE else 99,
+                                            -g["peso_priorita"], g["titolo"].lower()))
