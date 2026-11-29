@@ -5,8 +5,8 @@ l'utente migliore e si scarica solo il brano, o la cartella dell'album (soulseek
 Soulseek non c'è, o nessuno lo manda, Prowlarr cerca nella categoria Audio dei tuoi indexer,
 Cerca sceglie il torrent migliore e qBittorrent lo salva subito nella cartella della musica
 (Musica/Artista/…), che Jellyfin legge da sola. Per un brano preso da un album intero si
-scarica solo quel file. Se non c'è nemmeno lì, l'ultima fonte è YouTube (youtube.py): un brano
-alla volta, solo l'audio, più compresso ma meglio di niente.
+scarica solo quel file. Se non c'è nemmeno lì, le ultime fonti sono YouTube e poi SoundCloud
+(audio_web.py): un brano alla volta, solo l'audio, più compresso ma meglio di niente.
 
 Non serve Lidarr: funziona con gli indexer che hai già.
 """
@@ -23,9 +23,9 @@ import time
 from pathlib import Path
 
 from .archive import normalizza
+from .audio_web import TENTATIVI, candidati, tagga
 from .rete import ErroreServizio
 from .soulseek import scegli_album, scegli_brano
-from .youtube import TENTATIVI, candidati, tagga
 
 log = logging.getLogger("cerca.musica")
 
@@ -92,35 +92,36 @@ def file_da_saltare(file: list[dict], titolo: str) -> list[int]:
 
 
 class ScaricaMusica:
-    def __init__(self, config, deezer, prowlarr, download, soulseek=None, youtube=None) -> None:
+    def __init__(self, config, deezer, prowlarr, download, soulseek=None, fonti_web=()) -> None:
         self.config = config
         self.deezer = deezer
         self.prowlarr = prowlarr
         self.download = download
         self.soulseek = soulseek
-        self.youtube = youtube
+        self.fonti_web = list(fonti_web)  # YouTube, poi SoundCloud (audio_web.py)
 
     @property
     def con_soulseek(self) -> bool:
         return self.soulseek is not None and self.soulseek.attivo
 
     @property
-    def con_youtube(self) -> bool:
-        return self.youtube is not None and self.youtube.attivo
+    def web_attive(self) -> list:
+        return [f for f in self.fonti_web if f.attivo]
 
     def _fonti(self, ultima: str) -> str:
-        """"su Soulseek, sui tuoi indexer e su YouTube" (con "né" al posto di "e" per dire che non c'è)."""
-        fonti = ["su Soulseek"] * self.con_soulseek + ["sui tuoi indexer"] + ["su YouTube"] * self.con_youtube
+        """"su Soulseek, sui tuoi indexer, su YouTube e su SoundCloud" (con "né" al posto di "e" per dire
+        che non c'è)."""
+        fonti = ["su Soulseek"] * self.con_soulseek + ["sui tuoi indexer"] + [f"su {f.nome}" for f in self.web_attive]
         return fonti[0] if len(fonti) == 1 else f"{', '.join(fonti[:-1])} {ultima} {fonti[-1]}"
 
     async def _cerca_indexer(self, testi: list[str]) -> list[dict]:
-        """Con YouTube di riserva, Prowlarr spento o senza indexer non ferma la ricerca."""
-        if not self.con_youtube:
+        """Con YouTube o SoundCloud di riserva, Prowlarr spento o senza indexer non ferma la ricerca."""
+        if not self.web_attive:
             return await self._cerca(testi)
         try:
             return await self._cerca(testi)
         except ErroreServizio as exc:
-            log.info("Indexer non disponibili, provo YouTube: %s", exc.cosa)
+            log.info("Indexer non disponibili, provo YouTube e SoundCloud: %s", exc.cosa)
             return []
 
     async def _cerca(self, testi: list[str]) -> list[dict]:
@@ -188,26 +189,43 @@ class ScaricaMusica:
                     break
         return False
 
-    async def _youtube(self, id_download: int, artista: str, album: str, anno: str, tracce: list[tuple[str, int]],
+    async def _brano_dal_web(self, fonti: list, artista: str, titolo: str, durata: int, cartella: Path,
+                             avanzamento, errori: list[ErroreServizio]) -> tuple[Path, str] | None:
+        """Un brano dalla prima fonte che ce l'ha (YouTube, poi SoundCloud): file e nome della fonte.
+        Una fonte che blocca o non risponde si salta e si ricorda in `errori`."""
+        for fonte in fonti:
+            try:
+                trovati = candidati(await fonte.cerca(parole_ricerca(artista, titolo)), artista, titolo, durata)
+                for v in trovati[:TENTATIVI]:
+                    with contextlib.suppress(FileNotFoundError):  # protetto, sparito o anteprima: il prossimo
+                        return await fonte.scarica(v, cartella, avanzamento, durata), fonte.chiave
+            except ErroreServizio as exc:
+                log.info("%s non disponibile per \"%s\": %s", fonte.nome, titolo, exc.cosa)
+                errori.append(exc)
+        return None
+
+    async def _dal_web(self, id_download: int, artista: str, album: str, anno: str, tracce: list[tuple[str, int]],
                        dove: str, copertina: str) -> bool:
-        """L'ultima fonte: i brani uno alla volta da YouTube, in una cartella a parte che a fine
-        download si sposta nella musica (download.py). False se non trova nessun brano.
+        """Le ultime fonti: i brani uno alla volta da YouTube o SoundCloud, in una cartella a parte che a
+        fine download si sposta nella musica (download.py). False se non trova nessun brano.
         `tracce`: titolo e durata (secondi) di ogni brano; più di uno = un album."""
-        if not self.con_youtube or not tracce:
+        fonti = self.web_attive
+        if not fonti or not tracce:
             return False
         archivio = self.download.archivio
-        cartella = Path(self.config.cartella_download) / "youtube" / f"mediabox-{id_download}"
+        cartella = Path(self.config.cartella_download) / "audio_web" / f"mediabox-{id_download}"
         await asyncio.to_thread(shutil.rmtree, cartella, True)  # gli avanzi di un tentativo di prima
         voce = archivio.download(id_download) or {}
+        importazione = voce.get("fonte") == FONTE_IMPORTAZIONE
+        nomi = " o ".join(f.nome for f in fonti)
         archivio.aggiorna_download(
-            id_download, stato="in_corso", tipo="youtube", hash="", percorso=str(cartella), nome_file="",
-            fonte=FONTE_IMPORTAZIONE if voce.get("fonte") == FONTE_IMPORTAZIONE else "youtube",
-            scaricati=0, totale=0, velocita=0, messaggio="Lo prendo da YouTube.")
-        fatti, mancanti, byte_fatti = 0, [], 0
+            id_download, stato="in_corso", tipo="audio_web", hash="", percorso=str(cartella), nome_file="",
+            fonte=FONTE_IMPORTAZIONE if importazione else fonti[0].chiave,
+            scaricati=0, totale=0, velocita=0, messaggio=f"Lo prendo da {nomi}.")
+        fatti, mancanti, byte_fatti, errori = 0, [], 0, []
         for numero, (titolo, durata) in enumerate(tracce, 1):
             if len(tracce) > 1:
-                archivio.aggiorna_download(id_download, messaggio=f"Da YouTube: brano {numero} di {len(tracce)}.")
-            video = candidati(await self.youtube.cerca(parole_ricerca(artista, titolo)), artista, titolo, durata)
+                archivio.aggiorna_download(id_download, messaggio=f"Da {nomi}: brano {numero} di {len(tracce)}.")
 
             def avanzamento(scaricati: int, totale: int, velocita: int, prima: int = byte_fatti,
                             ultimo: list[float] = [0.0]) -> None:  # noqa: B006 - un orologio per brano
@@ -216,14 +234,14 @@ class ScaricaMusica:
                     archivio.aggiorna_download(id_download, scaricati=prima + scaricati,
                                                totale=prima + max(totale, scaricati), velocita=velocita)
 
-            file = None
-            for v in video[:TENTATIVI]:
-                with contextlib.suppress(FileNotFoundError):  # quel video non si può scaricare: il prossimo
-                    file = await self.youtube.scarica(v["id"], cartella / "in_corso", avanzamento)
-                    break
-            if file is None:
+            preso = await self._brano_dal_web(fonti, artista, titolo, durata, cartella / "in_corso",
+                                              avanzamento, errori)
+            if preso is None:
                 mancanti.append(titolo)
                 continue
+            file, chiave = preso
+            if not importazione:  # nella pagina Download: da dove arriva (l'ultimo brano preso)
+                archivio.aggiorna_download(id_download, fonte=chiave)
             nome = f"{numero:02d} - {nome_cartella(titolo)}" if len(tracce) > 1 else nome_cartella(titolo)
             file = await tagga(file, cartella / nome, {
                 "title": titolo, "artist": artista, "album_artist": artista, "album": album or titolo,
@@ -233,9 +251,11 @@ class ScaricaMusica:
         await asyncio.to_thread(shutil.rmtree, cartella / "in_corso", True)
         if not fatti:
             await asyncio.to_thread(shutil.rmtree, cartella, True)
+            if errori and len(errori) >= len(fonti) * len(tracce):
+                raise errori[-1]  # nessuna fonte ha risposto: meglio dire perché (es. YouTube blocca)
             return False
         await self._copertina(copertina, cartella / "cover.jpg")
-        nota = f"Non trovati su YouTube: {', '.join(mancanti)}." if mancanti else ""
+        nota = f"Non trovati su {' né su '.join(f.nome for f in fonti)}: {', '.join(mancanti)}." if mancanti else ""
         archivio.aggiorna_download(id_download, stato="completato", scaricati=byte_fatti, totale=byte_fatti,
                                    velocita=0, messaggio="", nome_file=json.dumps({"dove": dove, "nota": nota}))
         self.download.musica_finita(id_download)
@@ -266,7 +286,7 @@ class ScaricaMusica:
         return int((await self.deezer._get(f"track/{id_brano}", durata=7 * 24 * 3600)).get("duration") or 0)
 
     async def _tracce_album(self, id_album: int) -> list[tuple[str, int]]:
-        """Titolo e durata dei brani dell'album, in ordine (per YouTube)."""
+        """Titolo e durata dei brani dell'album, in ordine (per YouTube e SoundCloud)."""
         a = await self.deezer._get(f"album/{id_album}", durata=7 * 24 * 3600)
         return [(t.get("title_short") or t.get("title") or "", int(t.get("duration") or 0))
                 for t in (a.get("tracks") or {}).get("data") or [] if t.get("title_short") or t.get("title")]
@@ -292,7 +312,7 @@ class ScaricaMusica:
         if scelto is None and nome_album and normalizza(nome_album) != normalizza(titolo):
             scelto = scegli(risultati, artista, [nome_album], MAX_ALBUM, self.config.min_fonti)
         if scelto is None:
-            if await self._youtube(id_download, artista, nome_album, "", [(titolo, durata)], dove, copertina):
+            if await self._dal_web(id_download, artista, nome_album, "", [(titolo, durata)], dove, copertina):
                 return
             raise self._non_trovato(f"\"{titolo}\" di {artista}")
         # in un album o in una raccolta si scarica solo il file di questo brano
@@ -310,7 +330,7 @@ class ScaricaMusica:
         scelto = scegli(await self._cerca_indexer([f"{artista} {titolo}", f"{artista} {titolo} {anno}"]),
                         artista, [titolo], MAX_ALBUM, self.config.min_fonti)
         if scelto is None:
-            if await self._youtube(id_download, artista, titolo, anno, tracce or [], dove, copertina):
+            if await self._dal_web(id_download, artista, titolo, anno, tracce or [], dove, copertina):
                 return
             raise self._non_trovato(f"l'album \"{titolo}\" di {artista}")
         await self._avvia(id_download, scelto, artista, titolo, copertina)
@@ -359,7 +379,8 @@ class ScaricaMusica:
         return lavoro()
 
     async def riprova(self, voce: dict) -> bool:
-        """Rifà la ricerca di una voce rimasta senza torrent (anche dopo YouTube). False se la voce non è di questo tipo."""
+        """Rifà la ricerca di una voce rimasta senza torrent (anche dopo YouTube o SoundCloud).
+        False se la voce non è di questo tipo."""
         if voce.get("hash"):
             return False
         lavoro = self._lavoro(voce)

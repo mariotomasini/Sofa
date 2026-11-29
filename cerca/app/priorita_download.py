@@ -15,7 +15,7 @@ urgente; con la coda di qBittorrent accesa, in coda vanno prima i più urgenti.
 "Urgentissimo" scavalca tutto, film o serie, da qualunque fonte:
 - un torrent parte subito anche se la coda di qBittorrent è piena (avvio forzato);
 - un download diretto entra anche se i posti del suo sito sono tutti occupati;
-- la musica da Soulseek o YouTube urgentissima fa rallentare anche torrent e download diretti;
+- la musica da Soulseek, YouTube o SoundCloud urgentissima fa rallentare anche torrent e download diretti;
 - se la scheda aspetta ancora Radarr o Sonarr, la ricerca di una fonte parte subito (main.py).
 
 Un limite di velocità messo a mano in qBittorrent non si tocca: si toglie solo il nostro.
@@ -190,9 +190,9 @@ class PrioritaDownload:
         return self._forzati
 
     def _altri_attivi(self) -> list[int]:
-        """I livelli della musica da Soulseek o YouTube che sta scaricando adesso."""
+        """I livelli della musica da Soulseek, YouTube o SoundCloud che sta scaricando adesso."""
         return [self.livello_download(v) for v in self.archivio.download_per_stato("in_corso")
-                if v.get("tipo") in ("soulseek", "youtube") and (v.get("velocita") or 0) > 0]
+                if v.get("tipo") in ("soulseek", "audio_web") and (v.get("velocita") or 0) > 0]
 
     async def _forza(self, torrent: list[dict]) -> None:
         """Avvio forzato per gli urgentissimi; tolto (solo quello messo da noi) quando non lo sono più."""

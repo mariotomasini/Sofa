@@ -53,6 +53,9 @@ class Config:
     # YouTube (yt-dlp): l'ultima fonte della musica, se non c'è né su Soulseek né sugli indexer
     musica_youtube: bool = field(
         default_factory=lambda: _env("MUSICA_YOUTUBE", "si").lower() not in ("no", "0", "false", "off"))
+    # SoundCloud (yt-dlp): dopo YouTube, per artisti indipendenti e mixtape
+    musica_soundcloud: bool = field(
+        default_factory=lambda: _env("MUSICA_SOUNDCLOUD", "si").lower() not in ("no", "0", "false", "off"))
     # Navidrome: la musica nelle app per telefono (vuoto = spento)
     navidrome_url: str = field(default_factory=lambda: _env("NAVIDROME_URL"))
     lingue_audio: tuple[str, ...] = field(default_factory=lambda: tuple(

@@ -6,7 +6,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 # ffmpeg: per i siti diretti che danno il video a pezzi (HLS), come StreamingCommunity, e per
-# scrivere artista e titolo nella musica presa da YouTube
+# scrivere artista e titolo nella musica presa da YouTube e SoundCloud
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 COPY app ./app
 EXPOSE 8000

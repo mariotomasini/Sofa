@@ -41,6 +41,7 @@ from .animeunity import (
 )
 from .animeworld import AnimeWorld
 from .archive import InternetArchive
+from .audio_web import SoundCloud, YouTube
 from .automatici import Automatici
 from .avvisami import Avvisami
 from .avvisi_italiano import AvvisiItaliano
@@ -76,7 +77,6 @@ from .streamingcommunity import StreamingCommunity
 from .streamingcommunity import id_puntata as id_puntata_sc
 from .tmdb import TMDB, tipo_tmdb
 from .trailer import trova as trova_trailer
-from .youtube import YouTube
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("cerca")
@@ -139,7 +139,7 @@ class Servizi:
         self.soulseek = Soulseek(config, client)
         self.download.soulseek = self.soulseek
         self.scarica_musica = ScaricaMusica(config, self.deezer, self.prowlarr, self.download, self.soulseek,
-                                            YouTube(config))
+                                            [YouTube(config), SoundCloud(config)])
         self.download.ripiego_musica = self.scarica_musica.ripiego
         self.importa_musica = ImportaMusica(config, self.archivio, client, self.deezer, self.scarica_musica,
                                             self.avvisami.notifica)

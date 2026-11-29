@@ -593,6 +593,7 @@ services:
       NAVIDROME_URL: "{{ 'http://navidrome:4533' if navidrome else '' }}"
       SOULSEEK_URL: "{{ 'http://slskd:5030/soulseek' if soulseek else '' }}"
       MUSICA_YOUTUBE: "{{ MUSICA_YOUTUBE | default('si') }}"
+      MUSICA_SOUNDCLOUD: "{{ MUSICA_SOUNDCLOUD | default('si') }}"
       IMMICH_URL: "{{ 'http://immich-server:2283' if immich else '' }}"
       FOTO_COPIA: "{{ 'si' if foto_copia else 'no' }}"
     volumes:

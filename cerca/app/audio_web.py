@@ -1,13 +1,16 @@
-"""YouTube, l'ultima fonte della musica (con yt-dlp).
+"""YouTube e SoundCloud, le ultime fonti della musica (con yt-dlp).
 
-Si usa solo se un brano non c'è né su Soulseek né sui tuoi indexer. Fra i video trovati si
-sceglie quello che è davvero il brano: meglio i canali "Artista - Topic" di YouTube Music (l'audio
-del disco, senza parlato), con la durata del brano su Deezer, senza "live", "cover", "remix"…
-se il brano non lo dice. Si scarica solo l'audio, così com'è (niente ricodifica: perderebbe
-qualità), e ffmpeg scrive artista, titolo e album nel file, che Jellyfin e Navidrome ordinano da
-soli.
+Si usano solo se un brano non c'è né su Soulseek né sui tuoi indexer: prima YouTube, poi
+SoundCloud. Fra i risultati si sceglie quello che è davvero il brano: meglio i canali
+"Artista - Topic" di YouTube Music (l'audio del disco, senza parlato) e i profili dell'artista,
+con la durata del brano su Deezer, senza "live", "cover", "remix"… se il brano non lo dice. Si
+scarica solo l'audio, così com'è (niente ricodifica: perderebbe qualità), e ffmpeg scrive
+artista, titolo e album nel file, che Jellyfin e Navidrome ordinano da soli.
 
-L'audio di YouTube è sempre compresso (Opus o AAC, circa 130–160 kbps): per questo è l'ultima fonte.
+L'audio è sempre compresso: YouTube Opus o AAC (circa 130–160 kbps), SoundCloud MP3 a 128 kbps.
+Su SoundCloud i brani ufficiali delle grandi etichette sono protetti (DRM) o solo anteprime di
+30 secondi: si saltano. Serve soprattutto per artisti indipendenti, mixtape e brani che su
+YouTube non ci sono, o quando YouTube blocca i download.
 """
 
 from __future__ import annotations
@@ -37,13 +40,14 @@ ATTESA_DOWNLOAD = 15 * 60
 RE_VERSIONI = re.compile(
     r"\b(live|dal vivo|cover|karaoke|remix|instrumental|strumentale|sped up|slowed|reverb|nightcore|8d|"
     r"reaction|tutorial|lezione|piano version|acoustic|acustic[ao]|unplugged|bass boosted|"
-    r"mashup|parodia|parody)\b", re.I)
+    r"mashup|parodia|parody|bootleg|rework|edit|flip)\b", re.I)
 RE_DATA = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b")  # "30/06/22 - …": un concerto ripreso
 RE_AUDIO = re.compile(r"\b(official audio|audio ufficiale|audio)\b", re.I)
 RE_VIDEO = re.compile(r"\b(official (music )?video|video ufficiale|videoclip)\b", re.I)
 RE_BLOCCO = re.compile(r"sign in to confirm|not a bot|confirm you.re not|http error 429|too many requests", re.I)
 RE_NON_DISPONIBILE = re.compile(r"video unavailable|not available|private video|removed|copyright|"
-                                r"age.restricted|members.only|premieres? in", re.I)
+                                r"age.restricted|members.only|premieres? in|drm protected|geo.?restrict", re.I)
+ANTEPRIMA = 0.8  # un file più corto di così rispetto al brano è un'anteprima (SoundCloud: 30 secondi)
 
 
 def _contiene(testo: str, parte: str) -> bool:
@@ -81,7 +85,7 @@ def candidati(video: list[dict], artista: str, titolo: str, durata: int = 0) -> 
         if scarto is None:
             continue
         topic = canale_n.endswith(" topic") and _contiene(canale_n, art)
-        punti = (3 if topic else 0) + (1 if _contiene(canale_n, art) else 0) \
+        punti = (3 if topic else 2 if canale_n == art else 0) + (1 if _contiene(canale_n, art) else 0) \
             + (1 if RE_AUDIO.search(nome) else 0) - (0.5 if RE_VIDEO.search(nome) else 0) - scarto / 30
         buoni.append((punti, v))
     buoni.sort(key=lambda c: c[0], reverse=True)
@@ -104,22 +108,51 @@ def leggi_progresso(riga: str) -> tuple[int, int, int] | None:
     return scaricati, totale or stima, velocita
 
 
-def errore_youtube(messaggio: str) -> ErroreServizio:
+def errore_fonte(nome: str, messaggio: str) -> ErroreServizio:
     if RE_BLOCCO.search(messaggio):
-        return ErroreServizio("YouTube ha bloccato il download per un po' (chiede di dimostrare che non sei un robot).",
+        return ErroreServizio(f"{nome} ha bloccato i download per un po' (chiede di dimostrare che non sei un robot).",
                               "Riprova più tardi: di solito passa da solo in qualche ora.")
-    return ErroreServizio("YouTube non ha mandato il brano.",
+    return ErroreServizio(f"{nome} non ha mandato il brano.",
                           "Riprova tra poco. Se succede sempre aggiorna mediabox (\"mediabox update\"): "
-                          "YouTube cambia spesso e serve la versione nuova di yt-dlp.")
+                          f"{nome} cambia spesso e serve la versione nuova di yt-dlp.")
 
 
-class YouTube:
+async def durata_file(file: Path) -> float:
+    """I secondi del file secondo ffprobe (0 se non si sa)."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return 0.0
+    processo = await asyncio.create_subprocess_exec(
+        ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(file),
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        uscita, _ = await asyncio.wait_for(processo.communicate(), 30)
+        return float(uscita.decode().strip() or 0)
+    except (TimeoutError, ValueError):
+        return 0.0
+    finally:
+        if processo.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                processo.kill()
+
+
+class FonteAudio:
+    """Un sito da cui yt-dlp prende l'audio: si cerca, si sceglie, si scarica."""
+
+    nome = ""  # come si mostra: "YouTube"
+    chiave = ""  # la fonte nella pagina Download: "youtube"
+    ricerca = ""  # il prefisso di ricerca di yt-dlp: "ytsearch"
+    opzione = ""  # l'interruttore nella configurazione: "musica_youtube"
+
     def __init__(self, config) -> None:
         self.config = config
 
     @property
     def attivo(self) -> bool:
-        return bool(getattr(self.config, "musica_youtube", False)) and importlib.util.find_spec("yt_dlp") is not None
+        return bool(getattr(self.config, self.opzione, False)) and importlib.util.find_spec("yt_dlp") is not None
+
+    def indirizzo(self, video: dict) -> str:
+        raise NotImplementedError
 
     async def _esegui(self, argomenti: list[str], attesa: int,
                       su_riga: Callable[[str], None] | None = None) -> tuple[int, list[str], str]:
@@ -148,7 +181,7 @@ class YouTube:
             _, errori = await asyncio.wait_for(asyncio.gather(leggi_uscita(), leggi_errori()), attesa)
             return await processo.wait(), righe, errori
         except TimeoutError as exc:
-            raise ErroreServizio("YouTube non risponde.", "Riprova tra poco.") from exc
+            raise ErroreServizio(f"{self.nome} non risponde.", "Riprova tra poco.") from exc
         finally:
             if processo.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
@@ -157,21 +190,22 @@ class YouTube:
                     await asyncio.wait_for(processo.wait(), 5)
 
     async def cerca(self, testo: str) -> list[dict]:
-        """I primi video per quel testo: id, titolo, canale e durata (senza scaricare niente)."""
+        """I primi risultati per quel testo: id, titolo, canale e durata (senza scaricare niente)."""
         codice, righe, errori = await self._esegui(
-            ["--flat-playlist", "--dump-single-json", f"ytsearch{RISULTATI}:{testo}"], ATTESA_RICERCA)
+            ["--flat-playlist", "--dump-single-json", f"{self.ricerca}{RISULTATI}:{testo}"], ATTESA_RICERCA)
         if codice != 0 or not righe:
-            log.info("YouTube, ricerca \"%s\": %s", testo, errori[-300:])
-            raise errore_youtube(errori)
+            log.info("%s, ricerca \"%s\": %s", self.nome, testo, errori[-300:])
+            raise errore_fonte(self.nome, errori)
         try:
             dati = json.loads(righe[-1])
         except ValueError as exc:
-            raise errore_youtube("") from exc
+            raise errore_fonte(self.nome, "") from exc
         return [e for e in dati.get("entries") or [] if isinstance(e, dict)]
 
-    async def scarica(self, id_video: str, cartella: Path,
-                      avanzamento: Callable[[int, int, int], None] | None = None) -> Path:
-        """Solo l'audio del video, senza ricodifica, in `cartella`. Il percorso del file."""
+    async def scarica(self, video: dict, cartella: Path,
+                      avanzamento: Callable[[int, int, int], None] | None = None, durata: int = 0) -> Path:
+        """Solo l'audio, senza ricodifica, in `cartella`. Il percorso del file.
+        FileNotFoundError: questo risultato no (protetto, sparito, solo anteprima), si prova il prossimo."""
         cartella.mkdir(parents=True, exist_ok=True)
 
         def su_riga(riga: str) -> None:
@@ -183,16 +217,34 @@ class YouTube:
              "--progress-template",
              "download:mbx %(progress.downloaded_bytes)s %(progress.total_bytes)s "
              "%(progress.total_bytes_estimate)s %(progress.speed)s",
-             "--print", "after_move:filepath", "-o", str(cartella / f"{id_video}.%(ext)s"),
-             f"https://www.youtube.com/watch?v={id_video}"],
+             "--print", "after_move:filepath", "-o", str(cartella / f"{self.chiave}-{video['id']}.%(ext)s"),
+             self.indirizzo(video)],
             ATTESA_DOWNLOAD, su_riga)
         file = Path(righe[-1]) if righe else None
         if codice != 0 or file is None or not file.is_file():
-            log.info("YouTube, download di %s: %s", id_video, errori[-300:])
+            log.info("%s, download di %s: %s", self.nome, video["id"], errori[-300:])
             if RE_NON_DISPONIBILE.search(errori) and not RE_BLOCCO.search(errori):
-                raise FileNotFoundError(id_video)  # questo video no: si prova il prossimo
-            raise errore_youtube(errori)
+                raise FileNotFoundError(video["id"])
+            raise errore_fonte(self.nome, errori)
+        if durata and 0 < (secondi := await durata_file(file)) < durata * ANTEPRIMA:
+            log.info("%s, %s è un'anteprima (%.0f secondi su %s)", self.nome, video["id"], secondi, durata)
+            file.unlink(missing_ok=True)
+            raise FileNotFoundError(video["id"])
         return file
+
+
+class YouTube(FonteAudio):
+    nome, chiave, ricerca, opzione = "YouTube", "youtube", "ytsearch", "musica_youtube"
+
+    def indirizzo(self, video: dict) -> str:
+        return f"https://www.youtube.com/watch?v={video['id']}"
+
+
+class SoundCloud(FonteAudio):
+    nome, chiave, ricerca, opzione = "SoundCloud", "soundcloud", "scsearch", "musica_soundcloud"
+
+    def indirizzo(self, video: dict) -> str:
+        return video.get("url") or f"https://api.soundcloud.com/tracks/{video['id']}"
 
 
 async def tagga(file: Path, destinazione: Path, etichette: dict[str, str]) -> Path:
