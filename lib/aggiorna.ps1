@@ -113,8 +113,7 @@ function Aggiorna-Servizi {
     Scarica-Mancanti
     if (Nel-Piano "cerca") {
         Scrivi-Info "Preparo la nuova versione di Cerca (se cambiano i programmi dentro Cerca ci vogliono alcuni minuti)"
-        Invoca-Compose build -q cerca | Out-Host
-        if ($LASTEXITCODE -ne 0) {
+        if ((Costruisci-Cerca) -ne 0) {
             Scrivi-StatoAggiornamento "errore" "Non riesco a preparare la nuova versione di Cerca."
             Esci-ConErrore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova: mediabox update"
         }
