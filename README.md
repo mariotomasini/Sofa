@@ -283,6 +283,7 @@ Quelli rallentati non si fermano: restano collegati alle fonti e ripartono a tut
 qBittorrent è impostato in modo fisso così:
 
 - upload limitato a **100 KiB/s**;
+- al massimo **8 download insieme**: gli altri aspettano in coda. I torrent lenti o senza fonti non tengono il posto, e gli *Urgentissimi* partono comunque;
 - rapporto massimo **0**: appena finito il download, il torrent si **ferma**;
 - **UPnP e NAT-PMP spenti**: nessuna porta viene aperta sul router.
 

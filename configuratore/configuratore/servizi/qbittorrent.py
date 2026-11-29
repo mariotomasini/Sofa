@@ -65,9 +65,18 @@ def preferenze(imp: Impostazioni) -> dict:
         # Il seeding si ferma subito: nessun limite di tempo che lo riattivi
         "max_seeding_time_enabled": False,
         "max_inactive_seeding_time_enabled": False,
-        # Niente coda: scarica tutto insieme, ogni torrent appena arriva. Con la coda
-        # (pochi alla volta) decine di puntate e la musica aspettavano il loro turno.
-        "queueing_enabled": False,
+        # Coda: al massimo 8 download insieme, così la banda non si divide su decine
+        # di torrent. Quelli lenti o senza fonti non contano e non tengono il posto
+        # (prima le puntate restavano in attesa dietro torrent fermi). Gli
+        # "urgentissimi" partono comunque: Cerca li avvia forzati, fuori coda.
+        "queueing_enabled": True,
+        "max_active_downloads": 8,
+        "max_active_torrents": 10,
+        "max_active_uploads": 2,
+        "dont_count_slow_torrents": True,
+        "slow_torrent_dl_rate_threshold": 5,  # KiB/s: sotto questa velocità è "lento"
+        "slow_torrent_ul_rate_threshold": 5,
+        "slow_torrent_inactive_timer": 60,  # secondi di lentezza prima di liberare il posto
     }
 
 
@@ -87,7 +96,7 @@ def configura(imp: Impostazioni, esito) -> None:
             client.post("/app/setPreferences", data={"json": json.dumps(preferenze(imp))}),
             "salvare le preferenze di qBittorrent",
         )
-        ok("Upload limitato a 100 KiB/s, rapporto 0 con torrent fermato, UPnP spento")
+        ok("Upload limitato a 100 KiB/s, 8 download alla volta, rapporto 0 con torrent fermato, UPnP spento")
 
         esistenti = client.get("/torrents/categories").json()
         attive = [c for c in CATEGORIE if (c != "sonarr" or imp.sonarr) and (c != "lidarr" or imp.lidarr)]

@@ -1,8 +1,8 @@
 """La priorità dei download: urgentissimo, urgente, medio (per tutti, se non lo cambi) e basso.
 
 Si dà a una scheda della pagina Download: un film, o una serie intera (anche le puntate che
-arriveranno dopo). qBittorrent scarica tutto insieme (la coda la spegne il configuratore),
-quindi la priorità non è un posto in fila ma la banda:
+arriveranno dopo). qBittorrent scarica fino a 8 torrent insieme (la coda la imposta il
+configuratore, senza contare quelli lenti), e tra questi la priorità è la banda:
 
 - chi ha la priorità più alta tra quelli che stanno scaricando va a tutta velocità;
 - tutti gli altri scendono al minimo (LENTO), senza fermarsi: restano collegati alle fonti
