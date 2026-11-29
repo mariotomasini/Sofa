@@ -3,6 +3,7 @@
 import io
 import json
 import zipfile
+from pathlib import Path
 
 import httpx
 
@@ -111,7 +112,8 @@ def test_con_le_release_conta_il_numero_di_versione(tmp_path):
     assert piano["versione"] == "1.4.0" and agg.installata(cartella)["fonte"] == "release"
 
 
-def test_senza_internet_lo_dice(tmp_path):
+def test_senza_internet_lo_dice(tmp_path, monkeypatch):
+    monkeypatch.setattr(agg.time, "sleep", lambda s: None)
     cartella = prepara(tmp_path)
     client, _ = github(rotto=True)
     esito = agg.controlla(cartella, client)
@@ -179,3 +181,33 @@ def test_controllo_spento_dalle_impostazioni(tmp_path):
     (tmp_path / ".env").write_text("AGGIORNAMENTI_AUTOMATICI=no\n")
     client, chiamate = github_che_cambia({"sha": "x"})
     assert agg.un_controllo(tmp_path, client, adesso=1) == "spento" and chiamate == []
+
+
+def test_perche_github_non_risponde_in_parole_semplici():
+    import httpx
+
+    dns = httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
+    assert "DNS" in agg.perche_rete(dns)
+    assert "15 secondi" in agg.perche_rete(httpx.ConnectTimeout("timed out"))
+    assert "lentamente" in agg.perche_rete(httpx.ReadTimeout("timed out"))
+    assert "data e ora" in agg.perche_rete(httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED]"))
+    assert "ConnectError" in agg.perche_rete(httpx.ConnectError("Connection reset"))
+
+
+def test_un_intoppo_passeggero_si_riprova(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(agg.time, "sleep", lambda s: None)
+    chiamate = []
+
+    def gestore(r):
+        chiamate.append(r.url.path)
+        if len(chiamate) == 1:
+            raise httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
+        if r.url.path.endswith("/releases/latest"):
+            return httpx.Response(404)
+        return httpx.Response(200, json={"sha": "abc", "commit": {"message": "Prova"}})
+
+    with httpx.Client(transport=httpx.MockTransport(gestore)) as client:
+        nuova = agg.ultima(Path("/inesistente"), client)
+    assert nuova["id"] == "abc" and len(chiamate) == 3

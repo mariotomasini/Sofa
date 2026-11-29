@@ -28,6 +28,7 @@ import json
 import os
 import re
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -71,6 +72,34 @@ def _client() -> httpx.Client:
                         headers={"Accept": "application/vnd.github+json", "User-Agent": "mediabox-aggiornamenti"})
 
 
+def perche_rete(exc: BaseException) -> str:
+    """Perché GitHub non si raggiunge, in parole semplici: "controlla Internet" non basta quando
+    Internet funziona (spesso è il DNS del PC, o un PC così carico che non fa in tempo)."""
+    testo = str(exc).lower()
+    if any(p in testo for p in ("name or service not known", "temporary failure in name resolution",
+                                "nodename nor servname", "no address associated", "name resolution")):
+        return ("il PC non trova l'indirizzo di GitHub (DNS). Se dal telefono Internet va, riavvia il router "
+                "o il PC; se succede spesso, imposta nel router un DNS come 1.1.1.1.")
+    if isinstance(exc, httpx.ConnectTimeout):
+        return ("GitHub non risponde entro 15 secondi. Se Internet va, il PC potrebbe essere molto carico "
+                "(guarda la pagina Controllo servizi) o un firewall blocca GitHub.")
+    if isinstance(exc, httpx.TimeoutException):
+        return "GitHub risponde troppo lentamente. Riprova tra qualche minuto."
+    if "certificate" in testo or "ssl" in testo:
+        return ("la connessione sicura con GitHub non va (certificato). Controlla che data e ora del PC "
+                "siano giuste.")
+    return f"errore di rete ({type(exc).__name__}). Controlla la connessione a Internet e riprova tra qualche minuto."
+
+
+def _con_un_tentativo_in_piu(client: httpx.Client, url: str) -> httpx.Response:
+    """Un intoppo di rete passeggero non deve far fallire tutto l'aggiornamento."""
+    try:
+        return client.get(url)
+    except httpx.HTTPError:
+        time.sleep(5)
+        return client.get(url)
+
+
 # --- versioni ---------------------------------------------------------------------------------------
 
 def versione_file(cartella: Path) -> str:
@@ -105,7 +134,7 @@ def ultima(cartella: Path, client: httpx.Client | None = None) -> dict:
     proprio = client is None
     client = client or _client()
     try:
-        r = client.get(f"{api}/repos/{repo}/releases/latest")
+        r = _con_un_tentativo_in_piu(client, f"{api}/repos/{repo}/releases/latest")
         if r.status_code == 200:
             d = r.json()
             return {"fonte": "release", "id": d.get("tag_name", ""), "versione": d.get("tag_name", "").lstrip("v"),
@@ -123,7 +152,7 @@ def ultima(cartella: Path, client: httpx.Client | None = None) -> dict:
                 "data": ((commit.get("committer") or {}).get("date") or "")[:10],
                 "archivio": f"{api}/repos/{repo}/zipball/{d.get('sha')}"}
     except httpx.HTTPError as exc:
-        raise ErroreAggiornamento("Non riesco a raggiungere GitHub: controlla la connessione a Internet.") from exc
+        raise ErroreAggiornamento(f"Non riesco a raggiungere GitHub: {perche_rete(exc)}") from exc
     finally:
         if proprio:
             client.close()
@@ -368,7 +397,7 @@ def installa(cartella: Path, client: httpx.Client | None = None) -> dict | None:
             r = client.get(nuova["archivio"], headers={"Accept": "*/*"})
             r.raise_for_status()
         except httpx.HTTPError as exc:
-            raise ErroreAggiornamento("Non riesco a scaricare la versione nuova: riprova più tardi.") from exc
+            raise ErroreAggiornamento(f"Non riesco a scaricare la versione nuova: {perche_rete(exc)}") from exc
         scrivi_stato(cartella, "installo", "Installo i file cambiati…")
         with tempfile.TemporaryDirectory(prefix="mediabox-aggiornamento-") as temporanea:
             sorgente = _estrai(r.content, Path(temporanea))
