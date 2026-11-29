@@ -10,6 +10,11 @@ Anche le puntate che Sonarr sta già scaricando in un'altra lingua: se si trova 
 lingua preferita parte quella, e il download di Sonarr si annulla (resta solo se è quasi finito:
 arriva, e la versione buona lo sostituisce dopo). Queste si controllano più spesso (ogni mezz'ora),
 perché un download dura poco.
+
+E le puntate già scaricate in un'altra lingua (Sonarr le tiene "da migliorare", ma con il titolo
+inglese la versione italiana non la trova mai): ogni sei ore si cercano anche quelle, poche serie
+alla volta e a turno, dopo le puntate nuove. Quando arriva la versione buona Sonarr la mette al
+posto di quella che c'era.
 """
 
 from __future__ import annotations
@@ -31,6 +36,8 @@ OGNI_IN_DOWNLOAD = 30 * 60  # quelle in download in un'altra lingua: ogni mezz'o
 QUASI_FINITO = 0.9  # da qui il download di Sonarr non si annulla più: si lascia finire
 MAX_PER_GIRO = 8  # torrent avviati al massimo in un giro, per non riempire la coda
 MAX_SERIE_PER_GIRO = 15  # serie cercate in un giro (ognuna sono fino a 4 ricerche su Prowlarr)
+OGNI_DA_MIGLIORARE = 6 * 3600  # le puntate già scaricate in un'altra lingua: non c'è fretta
+MAX_SERIE_DA_MIGLIORARE = 8  # e poche serie per volta, a turno: prima quelle cercate da più tempo
 ORE_ATTESA = 24  # una puntata già avviata da qui non si riprova prima di un giorno
 MAX_TENTATI = 500
 CHIAVE_TITOLI = "titoli_serie:"
@@ -93,6 +100,14 @@ def in_altra_lingua(r: dict, lingue: tuple[str, ...]) -> bool:
     return bool(lingua) and lingua != NOMI.get(lingue[0], "Italiano") and stato_coda(r)[0] in ("download", "coda")
 
 
+def file_in_altra_lingua(file: dict | None, lingue: tuple[str, ...]) -> bool:
+    """Un file già scaricato con l'audio in una lingua diversa da quella preferita (e la si sa:
+    un "MULTi" senza lingue scritte potrebbe avere anche la preferita, e non si tocca)."""
+    file = file or {}
+    lingua = lingua_da(file.get("customFormats"), file.get("languages"), lingue, file.get("mediaInfo"))
+    return bool(lingua) and lingua != NOMI.get(lingue[0], "Italiano")
+
+
 def da_annullare(coda: list[dict], coperte: set[int]) -> list[int]:
     """Le voci della coda di Sonarr da annullare ora che le puntate `coperte` arrivano nella
     lingua preferita. Un torrent con più puntate (una stagione) solo se le copre tutte; uno quasi
@@ -118,6 +133,8 @@ class PuntateItaliane:
         self.prowlarr = prowlarr
         self.download = download
         self._ultimo_completo: float | None = None  # il primo giro è sempre completo
+        self._ultimo_da_migliorare: float | None = None  # e cerca anche le puntate da migliorare
+        self._in_coda: set[int] = set()  # le puntate nella coda di Sonarr (non in un'altra lingua)
 
     @property
     def lingua(self) -> str:
@@ -128,7 +145,8 @@ class PuntateItaliane:
             stato = json.loads(self.archivio.stato_leggi(CHIAVE_STATO) or "{}")
         except ValueError:
             stato = {}
-        return {"avviate": stato.get("avviate") or {}, "tentati": stato.get("tentati") or []}
+        return {"avviate": stato.get("avviate") or {}, "tentati": stato.get("tentati") or [],
+                "migliorate": stato.get("migliorate") or {}}
 
     def _salva(self, stato: dict) -> None:
         limite = time.time() - ORE_ATTESA * 3600
@@ -142,15 +160,21 @@ class PuntateItaliane:
         per serie; e la coda di Sonarr, per annullare poi quelle sostituite."""
         coda = await tutte_le_pagine(self.serie._api, "queue", {})
         altra_lingua = {r.get("episodeId") for r in coda if in_altra_lingua(r, self.config.lingue_audio)}
-        in_coda = {r.get("episodeId") for r in coda} - altra_lingua
+        self._in_coda = {r.get("episodeId") for r in coda} - altra_lingua
         mancanti = await tutte_le_pagine(self.serie._api, "wanted/missing", {
             "monitored": "true", "includeSeries": "true"})
+        per_serie = self._per_serie(mancanti, avviate, lambda e: not solo_in_download or e.get("id") in altra_lingua)
+        return per_serie, [r for r in coda if r.get("episodeId") in altra_lingua]
+
+    def _per_serie(self, puntate: list[dict], avviate: dict, buona
+                   ) -> dict[int, tuple[dict, list[tuple[int, int, int]]]]:
+        """Le puntate da cercare, per serie: (serie, [(id puntata, stagione, numero)]). Si saltano
+        quelle in coda in Sonarr, quelle già avviate da Cerca, gli speciali e quelle che `buona` scarta."""
         per_serie: dict[int, tuple[dict, list[tuple[int, int, int]]]] = {}
         dirette: dict[int, set[int]] = {}  # puntate che Cerca scarica già da AnimeUnity
-        for e in mancanti:
+        for e in puntate:
             id_puntata = e.get("id")
-            if (not id_puntata or id_puntata in in_coda or str(id_puntata) in avviate
-                    or (solo_in_download and id_puntata not in altra_lingua)
+            if (not id_puntata or id_puntata in self._in_coda or str(id_puntata) in avviate or not buona(e)
                     or not e.get("seasonNumber")):  # gli speciali (stagione 0) hanno nomi a caso
                 continue
             serie = e.get("series") or {}
@@ -162,19 +186,58 @@ class PuntateItaliane:
             if id_serie:
                 per_serie.setdefault(id_serie, (serie, []))[1].append(
                     (id_puntata, e["seasonNumber"], e.get("episodeNumber") or 0))
-        return per_serie, [r for r in coda if r.get("episodeId") in altra_lingua]
+        return per_serie
 
-    async def giro(self, solo_in_download: bool = False) -> int:
+    async def _da_migliorare(self, avviate: dict, migliorate: dict
+                             ) -> list[tuple[int, tuple[dict, list[tuple[int, int, int]]]]]:
+        """Le puntate già scaricate in un'altra lingua che Sonarr vorrebbe migliorare, per serie:
+        prima le serie cercate da più tempo (o mai).
+        Quelle con l'audio giusto nelle tracce non ci sono: controlla_tracce le toglie da Sonarr."""
+        lingue = self.config.lingue_audio
+        puntate = await tutte_le_pagine(self.serie._api, "wanted/cutoff", {
+            "monitored": "true", "includeSeries": "true", "includeEpisodeFile": "true"})
+        per_serie = self._per_serie(puntate, avviate, lambda e: file_in_altra_lingua(e.get("episodeFile"), lingue))
+        return sorted(per_serie.items(), key=lambda x: (migliorate.get(str(x[0]), 0), len(x[1][1])))
+
+    async def giro(self, solo_in_download: bool = False, da_migliorare: bool = False) -> int:
         """Un controllo: quanti torrent ha avviato. `solo_in_download`: solo le puntate che Sonarr
-        sta scaricando in un'altra lingua (il giro veloce, ogni mezz'ora)."""
+        sta scaricando in un'altra lingua (il giro veloce, ogni mezz'ora). `da_migliorare`: dopo le
+        puntate nuove anche quelle già scaricate in un'altra lingua (ogni sei ore)."""
         if not self.serie.attivo or not self.config.prowlarr_chiave:
             return 0
         stato = self._stato()
         per_serie, altra_lingua = await self._mancanti(stato["avviate"], solo_in_download)
         coperte: set[int] = set()
-        avviati = 0
         # prima le serie con meno puntate mancanti: di solito quelle in corso, con la puntata nuova
-        for id_serie, (serie, mancanti) in sorted(per_serie.items(), key=lambda x: len(x[1][1]))[:MAX_SERIE_PER_GIRO]:
+        nuove = sorted(per_serie.items(), key=lambda x: len(x[1][1]))[:MAX_SERIE_PER_GIRO]
+        da_cercare: list[tuple[int, tuple[dict, list[tuple[int, int, int]]]]] = []
+        if da_migliorare and not solo_in_download:
+            try:
+                altre = await self._da_migliorare(stato["avviate"], stato["migliorate"])
+            except Exception:  # noqa: BLE001 - le puntate nuove si cercano lo stesso
+                log.warning("Elenco delle puntate da migliorare di Sonarr non disponibile", exc_info=True)
+                altre = []
+            cercate_ora = {i for i, _ in nuove}
+            for id_serie, (_, puntate) in altre:
+                if id_serie in cercate_ora:  # la serie si cerca già: nella stessa ricerca anche queste
+                    per_serie[id_serie][1].extend(puntate)
+            da_cercare = [x for x in altre if x[0] not in cercate_ora][:MAX_SERIE_DA_MIGLIORARE]
+            con_altre = {i for i, _ in altre}
+            adesso = time.time()  # a turno: la prossima volta prima le serie non cercate adesso
+            stato["migliorate"].update({str(i): adesso for i, _ in [*nuove, *da_cercare] if i in con_altre})
+        avviati = await self._cerca_e_scarica(nuove, stato, coperte, 0)
+        avviati = await self._cerca_e_scarica(da_cercare, stato, coperte, avviati)
+        self._salva(stato)
+        await self._annulla_sostituite(altra_lingua, coperte)
+        if avviati:
+            log.info("Puntate col titolo italiano: avviati %s download", avviati)
+        return avviati
+
+    async def _cerca_e_scarica(self, elenco: list[tuple[int, tuple[dict, list[tuple[int, int, int]]]]],
+                               stato: dict, coperte: set[int], avviati: int) -> int:
+        """Cerca su Prowlarr le serie di `elenco` e avvia i torrent nella lingua preferita, finché
+        il giro ne ha avviati MAX_PER_GIRO. Restituisce quanti ne ha avviati il giro in tutto."""
+        for id_serie, (serie, mancanti) in elenco:
             if avviati >= MAX_PER_GIRO:
                 break
             titoli = [*titoli_ricordati(self.archivio, id_serie), serie.get("title", ""),
@@ -193,10 +256,6 @@ class PuntateItaliane:
                     stato["avviate"].update({str(p): time.time() for p in puntate})
                     coperte.update(puntate)
                 stato["tentati"].append(risultato["id"])
-        self._salva(stato)
-        await self._annulla_sostituite(altra_lingua, coperte)
-        if avviati:
-            log.info("Puntate col titolo italiano: avviati %s download", avviati)
         return avviati
 
     async def _scarica(self, id_serie: int, serie: dict, risultato: dict) -> bool:
@@ -265,10 +324,14 @@ class PuntateItaliane:
     async def ciclo(self) -> None:
         while True:
             completo = self._ultimo_completo is None or time.monotonic() - self._ultimo_completo >= OGNI
+            migliora = completo and (self._ultimo_da_migliorare is None
+                                     or time.monotonic() - self._ultimo_da_migliorare >= OGNI_DA_MIGLIORARE)
             try:
-                await self.giro(solo_in_download=not completo)
+                await self.giro(solo_in_download=not completo, da_migliorare=migliora)
                 if completo:
                     self._ultimo_completo = time.monotonic()
+                if migliora:
+                    self._ultimo_da_migliorare = time.monotonic()
             except Exception:  # noqa: BLE001 - Sonarr spento o in avvio: si riprova al prossimo giro
                 log.warning("Controllo delle puntate col titolo italiano non riuscito", exc_info=True)
             await asyncio.sleep(OGNI_IN_DOWNLOAD)
