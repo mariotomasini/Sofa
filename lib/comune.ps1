@@ -103,6 +103,45 @@ function Invoca-Compose {
     & docker compose --project-directory $generato -f (Join-Path $generato "docker-compose.yml") @args
 }
 
+# Prepara l'immagine di Cerca mostrando a che passo è (come costruisci_cerca su Linux):
+# con "build -q" la pagina degli aggiornamenti restava ferma su "Building" per molti minuti.
+# Restituisce il codice di uscita di Docker; se non riesce mostra le sue ultime righe.
+function Costruisci-Cerca {
+    $nomi = @{}
+    $ultime = New-Object System.Collections.Generic.List[string]
+    $env:BUILDKIT_PROGRESS = "plain"
+    $env:COMPOSE_PROGRESS = "plain"
+    try {
+        Senza-Stderr { Invoca-Compose build cerca 2>&1 } | ForEach-Object {
+            $riga = "$_"
+            $ultime.Add($riga)
+            if ($ultime.Count -gt 15) { $ultime.RemoveAt(0) }
+            if ($riga -match '^#(\d+) \[([A-Za-z0-9_.-]+ )?(\d+)/(\d+)\] (.*)$') {
+                $n = $Matches[1]
+                if ($nomi.ContainsKey($n)) { return }
+                $testo = $Matches[5]; $passo = $Matches[3]; $passi = $Matches[4]
+                $descrizione = ""
+                if ($testo -match 'apt-get.*ffmpeg') { $descrizione = "installo ffmpeg (è il passo più lungo)" }
+                elseif ($testo -match 'pip install') { $descrizione = "installo i programmi di Cerca (pacchetti Python)" }
+                elseif ($testo -match '^COPY app') { $descrizione = "copio il codice di Cerca" }
+                $nomi[$n] = $descrizione
+                if ($descrizione) { Write-Host "    passo $passo di $passi`: $descrizione…" }
+            } elseif ($riga -match '^#(\d+) CACHED' -and $nomi[$Matches[1]]) {
+                Write-Host "      già pronto"
+            } elseif ($riga -match '^#(\d+) DONE ([\d.]+)s' -and $nomi[$Matches[1]]) {
+                $s = [int][math]::Floor([double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture))
+                $durata = if ($s -ge 60) { "$([math]::Floor($s / 60)) min $($s % 60) s" } elseif ($s -ge 1) { "$s s" } else { "meno di un secondo" }
+                Write-Host "      fatto in $durata"
+            }
+        }
+        $esito = $LASTEXITCODE
+    } finally {
+        Remove-Item Env:BUILDKIT_PROGRESS, Env:COMPOSE_PROGRESS -ErrorAction SilentlyContinue
+    }
+    if ($esito -ne 0) { $ultime | ForEach-Object { Write-Host "      $_" } }
+    return $esito
+}
+
 function Costruisci-Configuratore {
     $base = Leggi-Env "IMG_PYTHON" $script:EnvFile
     if (-not $base) { $base = "docker.io/library/python:3.13-slim" }
@@ -182,8 +221,7 @@ function Applica-Configurazione {
     Scrivi-Titolo "Scarico i programmi (la prima volta può richiedere diversi minuti)"
     Scarica-Immagini
     Scrivi-Info "Preparo Cerca"
-    Invoca-Compose build -q cerca | Out-Host
-    if ($LASTEXITCODE -ne 0) { Esci-ConErrore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova." }
+    if ((Costruisci-Cerca) -ne 0) { Esci-ConErrore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova." }
     Scrivi-Titolo "Avvio i servizi"
     if (-not (Test-CartellaMediaPronta)) {
         Esci-ConErrore "Il disco con film e musica non è collegato: $(Leggi-Env "MEDIA_DIR" $script:EnvFile)" "Ricollegalo: mediabox riparte da solo. La cartella scelta resta questa."

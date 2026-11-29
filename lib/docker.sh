@@ -109,6 +109,56 @@ scarica_immagini() {
 }
 
 # Tutto il ciclo: genera → prepara → avvia → configura via API
+# Cosa fa un passo della costruzione di Cerca, in parole semplici ("" = non vale la pena dirlo)
+descrivi_passo() {
+  case "$1" in
+    *apt-get*ffmpeg*) echo "installo ffmpeg (è il passo più lungo)" ;;
+    *pip\ install*) echo "installo i programmi di Cerca (pacchetti Python)" ;;
+    COPY\ app*) echo "copio il codice di Cerca" ;;
+    *) echo "" ;;
+  esac
+}
+
+durata_leggibile() {
+  local s="${1%.*}"
+  if (( s >= 60 )); then echo "$(( s / 60 )) min $(( s % 60 )) s"
+  elif (( s >= 1 )); then echo "$s s"
+  else echo "meno di un secondo"; fi
+}
+
+# Dall'uscita di "docker compose build" (BuildKit, testo semplice) tiene solo i passi:
+# "passo 3 di 6: installo ffmpeg…", poi "già pronto" o "fatto in 4 min 12 s".
+passi_costruzione() {
+  local riga n descrizione
+  declare -A nomi=()
+  while IFS= read -r riga; do
+    if [[ $riga =~ ^#([0-9]+)\ \[([A-Za-z0-9_.-]+\ )?([0-9]+)/([0-9]+)\]\ (.*)$ ]]; then
+      n="${BASH_REMATCH[1]}"
+      [[ -n "${nomi[$n]+x}" ]] && continue
+      descrizione="$(descrivi_passo "${BASH_REMATCH[5]}")"
+      nomi[$n]="$descrizione"
+      [[ -n "$descrizione" ]] && printf '    passo %s di %s: %s…\n' "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}" "$descrizione"
+    elif [[ $riga =~ ^#([0-9]+)\ CACHED ]]; then
+      [[ -n "${nomi[${BASH_REMATCH[1]}]:-}" ]] && printf '      già pronto\n'
+    elif [[ $riga =~ ^#([0-9]+)\ DONE\ ([0-9.]+)s ]]; then
+      [[ -n "${nomi[${BASH_REMATCH[1]}]:-}" ]] && printf '      fatto in %s\n' "$(durata_leggibile "${BASH_REMATCH[2]}")"
+    fi
+  done
+}
+
+# Prepara l'immagine di Cerca mostrando a che passo è: con "build -q" la pagina degli
+# aggiornamenti restava ferma su "Building" anche per un quarto d'ora, senza dire niente.
+# Se non riesce, mostra le ultime righe di Docker per capire perché.
+costruisci_cerca() {
+  local registro esito
+  registro="$(mktemp)"
+  BUILDKIT_PROGRESS=plain COMPOSE_PROGRESS=plain compose build cerca 2>&1 | tee "$registro" | passi_costruzione
+  esito="${PIPESTATUS[0]}"
+  [[ "$esito" -eq 0 ]] || tail -n 15 "$registro" | sed 's/^/      /'
+  rm -f "$registro"
+  return "$esito"
+}
+
 applica() {
   # si rifà tutto: un piano rimasto da un cambio di impostazioni non serve più
   rm -f "$MEDIABOX_DIR/generato/impostazioni.piano"
@@ -116,7 +166,7 @@ applica() {
   titolo "Scarico i programmi (la prima volta può richiedere diversi minuti)"
   scarica_immagini
   info "Preparo Cerca"
-  compose build -q cerca || errore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova."
+  costruisci_cerca || errore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova."
   titolo "Avvio i servizi"
   richiedi_disco_media
   compose run --rm --remove-orphans -T configuratore prepara
