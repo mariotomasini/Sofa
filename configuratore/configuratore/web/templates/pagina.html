@@ -121,6 +121,18 @@
           <label class="campo" for="tg-telefono">Numero di telefono dell'account (facoltativo)</label>
           <input id="tg-telefono" type="tel" value="{{ s.telegram.telefono if s.telegram else '' }}" placeholder="+393331234567" autocomplete="off">
         </div>
+        {%- if s.sonos and not s.windows %}
+        <div class="lingue" id="blocco-sonos">
+          <h2>Sonos</h2>
+          <p class="aiuto">Nell'app Sonos: <strong>Impostazioni → Libreria musicale → Aggiungi cartella condivisa</strong> (o "Cartelle di musica"), poi scrivi:</p>
+          <dl class="dati-sonos">
+            <dt>Percorso</dt><dd><code>{{ s.sonos.percorso }}</code></dd>
+            <dt>Nome utente</dt><dd><code>{{ s.sonos.utente }}</code></dd>
+            <dt>Password</dt><dd>{% if s.sonos.password %}<code>{{ s.sonos.password }}</code>{% else %}la vedi qui dopo aver salvato{% endif %}</dd>
+          </dl>
+          <p class="aiuto">Sonos vede tutta la musica di mediabox, anche quella che arriva dopo (la sua libreria si aggiorna da sola, o da Libreria musicale → Aggiorna). Non può cambiare né cancellare niente.</p>
+        </div>
+        {%- endif %}
         <h2>Manutenzione</h2>
         <div class="schede-scelta">
           {% for v in s.voci or [] if v.gruppo == "pc" %}

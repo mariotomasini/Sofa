@@ -39,6 +39,7 @@ ESITO = "generato/esito.json"
 # Come raggruppare le voci nella pagina
 GRUPPI = {
     "WITH_SONARR": "guardi", "WITH_ANIME": "guardi", "WITH_LIDARR": "guardi", "WITH_SOULSEEK": "guardi",
+    "WITH_SONOS": "guardi",
     "WITH_NAVIDROME": "guardi",
     "WITH_IMMICH": "guardi",
     "WITH_BAZARR": "guardi", "WITH_TGARR": "guardi",
@@ -49,6 +50,8 @@ TITOLI_VOCI = {
     "WITH_ANIME": ("Anime", "Libreria separata in Jellyfin, con la numerazione degli episodi degli anime."),
     "WITH_LIDARR": ("Musica da scaricare",
                     "Lidarr cerca gli album e li ordina per artista. La musica che hai già si ascolta comunque."),
+    "WITH_SONOS": ("Musica sulle casse Sonos",
+                   "La cartella della musica condivisa in rete, in sola lettura: l'app Sonos la legge da sola."),
     "WITH_SOULSEEK": ("Musica da Soulseek",
                       "La prima fonte della musica in Cerca, anche per il singolo brano. Per scaricare condivide "
                       "la tua musica (in sola lettura) con gli altri utenti, che vedono il tuo indirizzo IP."),
@@ -266,12 +269,20 @@ def disco_scollegato(cartella: Path, v: dict[str, str]) -> dict | None:
     return {"cartella": v.get("MEDIA_DIR", ""), "dal": dal}
 
 
+def dati_sonos(v: dict[str, str]) -> dict:
+    """Cosa scrivere nell'app Sonos. Sonos spesso non conosce mediabox.local: meglio l'indirizzo IP."""
+    host = v.get("HOST_IP") or v.get("NOME_HOST") or "mediabox.local"
+    return {"percorso": f"//{host}/musica", "utente": v.get("SONOS_UTENTE") or "sonos",
+            "password": v.get("SONOS_PASSWORD", "")}
+
+
 def scelte_attuali(v: dict[str, str]) -> dict:
     """Quello che la pagina mostra: niente segreti."""
     voci = [
         {"chiave": k, "titolo": TITOLI_VOCI[k][0], "descrizione": TITOLI_VOCI[k][1], "gruppo": GRUPPI[k],
          "attivo": attivo(v, k), "memoria_mb": MEMORIA_MB.get(k, 0)}
         for k, _, _ in VOCI
+        if not (k == "WITH_SONOS" and windows(v))  # su Windows la porta 445 è del sistema
     ]
     risultato = {
         "voci": voci,
@@ -288,6 +299,7 @@ def scelte_attuali(v: dict[str, str]) -> dict:
             "telefono": v.get("TG_PHONE", ""),
             "indirizzo": f"http://{v.get('NOME_HOST') or 'mediabox.local'}:{v.get('TGARR_PORT') or '8765'}",
         },
+        "sonos": dati_sonos(v),
         "windows": windows(v),
         "memoria_gb": memoria_gb(v),
         "poca_memoria": poca_memoria(v),
