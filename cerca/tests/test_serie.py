@@ -126,6 +126,22 @@ def test_cosa_contiene_il_torrent():
     assert contenuto("Dark Season 1 1080p") == "Stagione 1"
     assert contenuto("Mare Fuori serie completa iTA") == "Serie completa"
     assert contenuto("Mare Fuori iTA") == ""
+    # più puntate in un torrent: non è solo la prima
+    assert contenuto("Law.and.Order.Organized.Crime.S03E01-22.ITA") == "Stagione 3 · Episodi 1–22"
+    assert contenuto("Dark S01E01-E10 iTA") == "Stagione 1 · Episodi 1–10"
+    assert contenuto("Dark.S01E01-1080p") == "Stagione 1 · Episodio 1"
+
+
+def test_la_e_commerciale_vale_and():
+    from app.prowlarr import corrisponde
+
+    titoli = ["Law & Order: Organized Crime"]
+    assert corrisponde("Law.and.Order.Organized.Crime.S05E02.1080p.ENG.ITA.H264", titoli, "")
+    assert corrisponde("Law And Order Organized Crime S03 1080p WEBRip x265", titoli, "")
+    assert corrisponde("Law & Order Organized Crime S03 ITA ENG", titoli, "")
+    assert corrisponde("Law.Order.Organized.Crime.S03.iTA", titoli, "")
+    assert corrisponde("Law & Order Organized Crime S03", ["Law and Order: Organized Crime"], "")
+    assert not corrisponde("Law.and.Order.SVU.S03.iTA", titoli, "")
 
 
 def test_importa_le_puntate_dicendo_a_sonarr_la_serie(tmp_path):
@@ -195,6 +211,28 @@ def test_ricerca_delle_puntate_titolo_giusto_e_italiano_prima(tmp_path):
     assert {q["query"] for q in richieste} == {"Mare fuori", "The Sea Beyond"}
     assert all(q["categories"] == "5000" for q in richieste)
     assert p.risultato_originale(7, r["risultati"][0]["id"], "serie")["guid"] == "b"
+
+
+def test_ricerca_delle_puntate_con_la_e_commerciale_cerca_anche_and(tmp_path):
+    from app.db import Archivio
+    from app.prowlarr import Prowlarr
+
+    richieste = []
+
+    def gestore(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("/indexer"):
+            return httpx.Response(200, json=[{"id": 1, "enable": True}])
+        richieste.append(r.url.params["query"])
+        return httpx.Response(200, json=[
+            {"title": "Law.and.Order.Organized.Crime.S03.ITA.ENG.1080p", "protocol": "torrent", "seeders": 9,
+             "guid": "a", "indexerId": 1},
+        ])
+
+    config = Config(prowlarr_url="http://prowlarr:9696/prowlarr", prowlarr_chiave="p")
+    p = Prowlarr(config, Archivio(tmp_path / "c.db"), httpx.AsyncClient(transport=httpx.MockTransport(gestore)))
+    r = asyncio.run(p.cerca_serie(7, ["Law & Order: Organized Crime"]))
+    assert set(richieste) == {"Law & Order: Organized Crime", "Law and Order: Organized Crime"}
+    assert [(x["contenuto"], x["italiano"]) for x in r["risultati"]] == [("Stagione 3", True)]
 
 
 def test_a_download_finito_le_puntate_vanno_a_sonarr_non_a_radarr(tmp_path):

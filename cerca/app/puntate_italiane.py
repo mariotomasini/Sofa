@@ -45,6 +45,17 @@ CHIAVE_STATO = "puntate_italiane"
 
 RE_EPISODIO = re.compile(r"Stagione (\d+) · Episodio (\d+)")
 RE_STAGIONE = re.compile(r"Stagione (\d+)$")
+RE_INTERVALLO = re.compile(r"Stagione (\d+) · Episodi (\d+)–(\d+)$")
+
+
+def _pacchetto(contenuto: str, stagione: int, numeri) -> bool:
+    """Un torrent con tutte queste puntate della stagione: la stagione intera, o un gruppo di
+    puntate ("S03E01-22") che le comprende tutte."""
+    if m := RE_STAGIONE.match(contenuto):
+        return int(m.group(1)) == stagione
+    if m := RE_INTERVALLO.match(contenuto):
+        return int(m.group(1)) == stagione and all(int(m.group(2)) <= n <= int(m.group(3)) for n in numeri)
+    return False
 
 
 def ricorda_titoli(archivio, serie_id: int, titoli: list[str]) -> None:
@@ -69,7 +80,8 @@ def scegli(risultati: list[dict], mancanti: list[tuple[int, int, int]], lingua: 
 
     `risultati` sono già in ordine dal migliore (Prowlarr.cerca_serie); `mancanti` sono
     (id puntata, stagione, numero). Solo torrent con abbastanza fonti e con l'audio nella
-    lingua preferita. Se di una stagione mancano più puntate va bene anche la stagione intera.
+    lingua preferita. Se di una stagione mancano più puntate va bene anche la stagione intera
+    (o un torrent con un gruppo di puntate che le comprende tutte).
     """
     buoni = [r for r in risultati
              if not r.get("poche_fonti") and r.get("protocollo") == "torrent"
@@ -80,8 +92,7 @@ def scegli(risultati: list[dict], mancanti: list[tuple[int, int, int]], lingua: 
     scelti: list[tuple[dict, list[int]]] = []
     for stagione, puntate in sorted(per_stagione.items()):
         if len(puntate) > 1:
-            pacchetto = next((r for r in buoni if (m := RE_STAGIONE.match(r.get("contenuto", "")))
-                              and int(m.group(1)) == stagione), None)
+            pacchetto = next((r for r in buoni if _pacchetto(r.get("contenuto", ""), stagione, puntate)), None)
             if pacchetto:
                 scelti.append((pacchetto, list(puntate.values())))
                 continue
