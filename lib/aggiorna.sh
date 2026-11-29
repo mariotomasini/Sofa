@@ -102,7 +102,7 @@ aggiorna_servizi() {
   scarica_mancanti
   if nel_piano cerca; then
     info "Preparo la nuova versione di Cerca (se cambiano i programmi dentro Cerca ci vogliono alcuni minuti)"
-    compose build -q cerca || {
+    costruisci_cerca || {
       stato_aggiornamento errore "Non riesco a preparare la nuova versione di Cerca."
       errore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova: mediabox update"
     }
