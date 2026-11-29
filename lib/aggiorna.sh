@@ -80,6 +80,16 @@ aggiorna_mediabox() {
     stato_aggiornamento errore "Non riesco a controllare gli aggiornamenti: manca Internet?"
     errore "Non riesco a controllare gli aggiornamenti." "Controlla la connessione a Internet e riprova."
   fi
+  # si scarica PRIMA del backup: dopo, con tutti i servizi che ripartono insieme, GitHub può non
+  # rispondere per qualche minuto. Così l'installazione non ha più bisogno di Internet.
+  esito=0
+  configuratore_aggiornamento scarica || esito=$?
+  if [[ "$esito" -eq 3 ]]; then
+    ok "mediabox è già all'ultima versione ($(versione_installata))"
+    return 0
+  elif [[ "$esito" -ne 0 ]]; then
+    errore "Non riesco a scaricare la versione nuova." "Riprova più tardi: mediabox continua a funzionare con la versione di prima."
+  fi
   backup
   esito=0
   configuratore_aggiornamento installa || esito=$?
