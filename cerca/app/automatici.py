@@ -36,6 +36,10 @@ ORE_FERMO = 6
 STATI_FERMI = {"stalledDL", "metaDL", "forcedMetaDL"}
 ORA_RICERCA = 4  # di notte, quando nessuno guarda
 CACHE_ATTESA = 600
+# la pagina Download non aspetta Radarr e Sonarr più di così: se sono lenti mostra l'ultimo stato
+# che conosce e la risposta nuova arriva al giro dopo (la pagina si aggiorna da sola)
+ATTESA_PAGINA = 6
+PRIMA_ATTESA = 30
 
 
 def fermi(prima: dict[str, tuple[int, float]], torrent: list[dict], adesso: float,
@@ -201,7 +205,38 @@ class Automatici:
         self.radarr = radarr
         self.serie = serie
         self._attesa: tuple[float, list[dict]] | None = None
+        self._compiti: dict[str, asyncio.Task] = {}
+        self._ultimi: dict[str, list[dict]] = {}
         self.avvisi = None  # AvvisiItaliano: avvisa dei MULTI che hanno l'audio nella lingua preferita
+
+    async def _senza_aspettare(self, nome: str, produttore, attesa: float) -> tuple[list[dict], bool]:
+        """Il risultato di `produttore` se arriva entro `attesa` secondi; se no l'ultimo conosciuto,
+        mentre la richiesta continua in sottofondo (una sola alla volta). (voci, in ritardo)"""
+        compito = self._compiti.get(nome)
+        if compito is None or compito.done():
+            compito = asyncio.create_task(produttore())
+            compito.add_done_callback(lambda c, n=nome: self._ricorda(n, c))
+            self._compiti[nome] = compito
+        if nome not in self._ultimi:  # la prima volta non c'è niente da mostrare al posto: si aspetta di più
+            attesa = max(attesa, PRIMA_ATTESA)
+        try:
+            return await asyncio.wait_for(asyncio.shield(compito), attesa), False
+        except TimeoutError:
+            return self._ultimi.get(nome, []), True
+        except Exception:  # noqa: BLE001 - la pagina mostra quello che sa
+            log.warning("Elenco %s non disponibile", nome, exc_info=True)
+            return self._ultimi.get(nome, []), True
+
+    def _ricorda(self, nome: str, compito: asyncio.Task) -> None:
+        if not compito.cancelled() and compito.exception() is None:
+            self._ultimi[nome] = compito.result()
+
+    async def coda_e_attesa(self, attesa: float = ATTESA_PAGINA) -> tuple[list[dict], list[dict], bool]:
+        """Per le pagine: coda e film/puntate da migliorare, senza restare appesi a Radarr o Sonarr lenti.
+        Il terzo valore è True se almeno uno dei due è l'ultimo stato conosciuto, non quello di adesso."""
+        (coda, lenta), (in_attesa, lenta2) = await asyncio.gather(
+            self._senza_aspettare("coda", self.coda, attesa), self._senza_aspettare("attesa", self.in_attesa, attesa))
+        return coda, in_attesa, lenta or lenta2
 
     @property
     def preferita(self) -> str:

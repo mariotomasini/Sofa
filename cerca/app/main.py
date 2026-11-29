@@ -1290,7 +1290,7 @@ async def api_torrent(
 async def api_download_gruppi(request: Request):
     """La pagina Download: una scheda per film o serie, con la copertina e lo stato di ogni voce."""
     s = servizi(request)
-    coda, attesa = await asyncio.gather(s.automatici.coda(), s.automatici.in_attesa())
+    coda, attesa, lento = await s.automatici.coda_e_attesa()
     cerca = (await api_download(request))["download"]
     try:
         torrent = await s.qbit.tutti()
@@ -1305,7 +1305,8 @@ async def api_download_gruppi(request: Request):
 
     gruppi = raggruppa(coda, attesa, cerca, s.automatici.preferita, priorita=priorita)
     s.priorita.visti({g["chiave"] for g in gruppi})
-    return {"gruppi": gruppi, "lingua_preferita": s.automatici.preferita, "novita": s.avvisi_italiano.recenti()}
+    return {"gruppi": gruppi, "lingua_preferita": s.automatici.preferita, "novita": s.avvisi_italiano.recenti(),
+            "lento": lento}
 
 
 class Priorita(BaseModel):
@@ -1386,8 +1387,8 @@ class RichiestaAssocia(BaseModel):
 async def api_automatici(request: Request):
     """Cosa scaricano o cercano Radarr/Sonarr e cosa aspetta ancora la lingua preferita."""
     s = servizi(request)
-    coda, attesa = await asyncio.gather(s.automatici.coda(), s.automatici.in_attesa())
-    return {"coda": coda, "attesa": attesa, "lingua_preferita": s.automatici.preferita}
+    coda, attesa, lento = await s.automatici.coda_e_attesa()
+    return {"coda": coda, "attesa": attesa, "lingua_preferita": s.automatici.preferita, "lento": lento}
 
 
 class RichiestaAutomatici(BaseModel):

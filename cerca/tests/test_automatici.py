@@ -211,3 +211,38 @@ def test_episodi():
     assert episodi([{"seasonNumber": 1, "episodeNumber": n} for n in (1, 5)]) == "St. 1 · 2 puntate"
     assert episodi([{"seasonNumber": 1, "episodeNumber": 1}, {"seasonNumber": 2, "episodeNumber": 1}]) == \
         "St. 1–2 · 2 puntate"
+
+
+def test_pagina_non_aspetta_radarr_e_sonarr_lenti(monkeypatch):
+    from app import automatici as modulo
+    from app.automatici import Automatici
+
+    monkeypatch.setattr(modulo, "PRIMA_ATTESA", 0.05)
+    a = Automatici.__new__(Automatici)
+    a._compiti, a._ultimi = {}, {}
+    via = asyncio.Event()
+    chiamate = []
+
+    async def coda():
+        chiamate.append("coda")
+        await via.wait()
+        return [{"voce": "nuova"}]
+
+    async def in_attesa():
+        return [{"voce": "attesa"}]
+
+    a.coda, a.in_attesa = coda, in_attesa
+
+    async def prova():
+        # Sonarr non risponde: dopo poco la pagina riceve quello che c'è, senza restare appesa
+        assert await a.coda_e_attesa(0.05) == ([], [{"voce": "attesa"}], True)
+        assert await a.coda_e_attesa(0.05) == ([], [{"voce": "attesa"}], True)
+        assert chiamate == ["coda"]  # una sola richiesta alla volta, non una per ogni aggiornamento
+        via.set()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        # arrivata la risposta: la volta dopo è quella
+        coda, _, lento = await a.coda_e_attesa(0.05)
+        return coda, lento
+
+    assert asyncio.run(prova())[0] == [{"voce": "nuova"}]

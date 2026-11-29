@@ -342,6 +342,21 @@ function avviaImportaMusica() {
   setInterval(aggiorna, 10000);
 }
 
+// Radarr o Sonarr non hanno risposto in tempo: la pagina mostra l'ultimo stato conosciuto
+function avvisoLento(griglia, lento) {
+  let nota = document.getElementById("download-lento");
+  if (!nota) {
+    nota = document.createElement("p");
+    nota.id = "download-lento";
+    nota.className = "sottotitolo";
+    nota.setAttribute("role", "status");
+    nota.innerHTML = `Radarr o Sonarr rispondono lentamente: vedi l'ultimo stato che conosco, si aggiorna da solo. ` +
+      `<a href="${BASE}/diagnosi">Controlla i servizi</a>`;
+    griglia.before(nota);
+  }
+  nota.hidden = !lento;
+}
+
 // --- elenco download (pagina Download e home) -----------------------------------------
 function htmlDownload(d, compatto = false) {
   const fonte = { archive: "Internet Archive", prowlarr: "Indexer", manuale: "Torrent manuale", importazione: "Playlist importata", soulseek: "Soulseek", animeunity: "AnimeUnity", animeworld: "AnimeWorld", streamingcommunity: "StreamingCommunity" }[d.fonte] || d.fonte;
@@ -675,6 +690,7 @@ function avviaPaginaDownload() {
     try {
       const d = await chiama("/api/download/gruppi");
       gruppi = d.gruppi;
+      avvisoLento(griglia, d.lento);
       disegnaNovita(d.novita || [], d.lingua_preferita || "");
       const html = gruppi.length ? gruppi.map(htmlSchedaDownload).join("")
         : `<div class="salotto-vuoto">${SALOTTO}<h2>Niente in download</h2>` +
