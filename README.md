@@ -271,7 +271,7 @@ Per proteggerti da torrent falsi, qBittorrent **non scarica mai programmi** (`.e
 
 Nella pagina **Download** tocca una copertina: in alto scegli la priorità di quel film, di quella musica o di tutta la serie (anche le puntate che arriveranno dopo). Si sceglie finché c'è qualcosa non ancora pronto, anche se il film aspetta ancora una fonte o ha avuto un problema.
 
-- **Urgentissimo**: scavalca tutto, torrent e altre fonti. Il torrent parte subito anche se la coda di qBittorrent è piena; un download diretto non aspetta il suo turno sul sito; la musica da Soulseek, YouTube o SoundCloud fa rallentare anche torrent e download diretti. Tutto il resto scende al minimo finché non finisce. Se il film o la serie aspetta ancora che Radarr o Sonarr trovino una fonte, la ricerca parte subito, senza aspettare la notte;
+- **Urgentissimo**: scavalca tutto, torrent e altre fonti. Il torrent va in cima alla coda di qBittorrent e parte appena si libera un posto (i download insieme restano al massimo 8); un download diretto non aspetta il suo turno sul sito; la musica da Soulseek, YouTube o SoundCloud fa rallentare anche torrent e download diretti. Tutto il resto scende al minimo finché non finisce. Se il film o la serie aspetta ancora che Radarr o Sonarr trovino una fonte, la ricerca parte subito, senza aspettare la notte;
 - **Urgente**: passa davanti ai medi e ai bassi;
 - **Medio**: com'è sempre stato, tutti insieme. È la priorità di partenza di ogni download;
 - **Basso**: va al minimo finché c'è qualcosa di più importante da scaricare.
@@ -282,7 +282,8 @@ Quelli rallentati non si fermano: restano collegati alle fonti e ripartono a tut
 
 qBittorrent è impostato in modo fisso così:
 
-- upload limitato a **1 KiB/s**;
+- upload limitato a **100 KiB/s**;
+- al massimo **8 download insieme**: gli altri aspettano in coda. I torrent lenti o senza fonti non tengono il posto, e gli *Urgentissimi* sono i primi della coda;
 - rapporto massimo **0**: appena finito il download, il torrent si **ferma**;
 - **UPnP e NAT-PMP spenti**: nessuna porta viene aperta sul router.
 
@@ -739,7 +740,7 @@ Primo passo, sempre: `mediabox status`. Se un servizio è spento, usa `mediabox 
 ### Un torrent non parte o resta fermo
 
 - Se ha pochi o nessun **seed**, scegline un altro con più seed.
-- Il limite di upload a 1 KiB/s è voluto. Alcuni tracker privati però penalizzano chi non condivide: con quei tracker mediabox non è adatto.
+- Il limite di upload a 100 KiB/s è voluto. Alcuni tracker privati però penalizzano chi non condivide: con quei tracker mediabox non è adatto.
 
 ### La transcodifica non funziona (video a scatti, errore di riproduzione)
 

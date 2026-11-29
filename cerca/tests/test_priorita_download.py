@@ -1,6 +1,7 @@
 """Priorità dei download: chi va a tutta velocità, chi al minimo, chi entra prima nella coda dei siti."""
 
 import asyncio
+import json
 import time
 
 from app.gruppi_download import raggruppa
@@ -12,7 +13,6 @@ from app.priorita_download import (
     PrioritaDownload,
     TurnoConPriorita,
     da_cambiare,
-    da_forzare,
     limiti_voluti,
     valore,
 )
@@ -205,28 +205,27 @@ def test_turno_urgentissimo_entra_anche_con_i_posti_pieni():
     assert asyncio.run(prova()) == 0
 
 
-def test_si_forzano_solo_gli_urgentissimi_non_fermati_a_mano():
-    livelli = {"a" * 40: URGENTISSIMO, "b" * 40: URGENTISSIMO, "c" * 40: URGENTE, "d" * 40: URGENTISSIMO}
-    torrent = [t("a", stato="queuedDL"), t("b", stato="pausedDL"), t("c", stato="queuedDL"), t("d", progresso=1)]
-    assert da_forzare(torrent, lambda x: livelli[x["hash"]]) == {"a" * 40}
-
-
 def test_musica_urgentissima_rallenta_anche_i_torrent():
     voluti, _ = limiti_voluti([t("a")], lambda _x: URGENTE, {}, [URGENTISSIMO])
     assert voluti == {"a" * 40: LENTO}
 
 
-def test_avvio_forzato_messo_e_poi_tolto():
+def test_urgentissimo_non_forza_l_avvio():
     archivio = ArchivioFinto()
     qbit = QbitFinto()
     p = PrioritaDownload(archivio, qbit)
     p.imposta("film:7", "urgentissimo")
     p.ricorda_coda([{"hash": "a" * 40, "gruppo": "film:7"}])
     asyncio.run(p.applica([t("a", stato="queuedDL"), t("b", stato="queuedDL")], set()))
-    assert qbit.forzati == [(["a" * 40], True)] and "a" * 40 in archivio.dati[CHIAVE_FORZATI]
-    # torna medio: si toglie l'avvio forzato messo da noi, non quello di un altro torrent
-    p.imposta("film:7", "medio")
-    qbit.forzati.clear()
+    assert qbit.forzati == []  # resta in coda (in cima): i download insieme non superano il massimo
+
+
+def test_si_toglie_l_avvio_forzato_delle_versioni_vecchie():
+    archivio = ArchivioFinto()
+    archivio.dati[CHIAVE_FORZATI] = json.dumps(["a" * 40])
+    qbit = QbitFinto()
+    p = PrioritaDownload(archivio, qbit)
+    # "b" è forzato a mano: resta com'è
     asyncio.run(p.applica([{**t("a"), "force_start": True}, {**t("b"), "force_start": True}], set()))
     assert qbit.forzati == [(["a" * 40], False)] and archivio.dati[CHIAVE_FORZATI] == "[]"
 

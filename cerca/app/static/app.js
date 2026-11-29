@@ -478,7 +478,7 @@ const COLORE_STATO = { problema: "problema", download: "attivo", importazione: "
 
 // priorità di una scheda: urgentissimo, urgente, medio (per tutti, se non la cambi), basso
 const PRIORITA = [
-  ["urgentissimo", "Urgentissimo", "Scavalca tutto, torrent e altre fonti: parte subito, anche con la coda piena, " +
+  ["urgentissimo", "Urgentissimo", "Scavalca tutto, torrent e altre fonti: è il primo della coda, parte appena si libera un posto, " +
     "e il resto scende al minimo finché non finisce. Se aspetta ancora una fonte, la cerco subito."],
   ["urgente", "Urgente", "Passa davanti ai medi e ai bassi, che rallentano finché non finisce."],
   ["medio", "Medio", "Scarica insieme agli altri, come sempre."],
