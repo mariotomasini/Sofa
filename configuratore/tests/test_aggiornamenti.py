@@ -211,3 +211,24 @@ def test_un_intoppo_passeggero_si_riprova(monkeypatch):
     with httpx.Client(transport=httpx.MockTransport(gestore)) as client:
         nuova = agg.ultima(Path("/inesistente"), client)
     assert nuova["id"] == "abc" and len(chiamate) == 3
+
+
+def test_scaricata_prima_del_backup_si_installa_senza_internet(tmp_path, monkeypatch):
+    monkeypatch.setattr(agg.time, "sleep", lambda s: None)
+    cartella = prepara(tmp_path)
+    client, _ = github()
+    assert agg.scarica(cartella, client)["id"] == "abc123"
+    assert (cartella / agg.SCARICATO).exists()
+    # dopo il backup GitHub non risponde: l'installazione usa quella già scaricata
+    rotto, richieste = github(rotto=True)
+    piano = agg.installa(cartella, rotto)
+    assert piano is not None and richieste == []
+    assert not (cartella / agg.SCARICATO).exists() and not (cartella / agg.SCARICATO_INFO).exists()
+    assert agg.installata(cartella)["id"] == "abc123"
+
+
+def test_niente_di_nuovo_non_scarica(tmp_path, monkeypatch):
+    cartella = prepara(tmp_path)
+    client, _ = github()
+    agg.installa(cartella, client)
+    assert agg.scarica(cartella, client) is None and not (cartella / agg.SCARICATO).exists()

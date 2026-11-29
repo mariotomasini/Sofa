@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     imp_menu.add_argument("--prima-volta", action="store_true")
     sotto.add_parser("leggero")
     agg = sotto.add_parser("aggiornamento")
-    agg.add_argument("azione", choices=["controlla", "installa"])
+    agg.add_argument("azione", choices=["controlla", "scarica", "installa"])
     web = sotto.add_parser("web")
     web.add_argument("--porta", type=int, default=8080)
     rip = sotto.add_parser("ripristina")
