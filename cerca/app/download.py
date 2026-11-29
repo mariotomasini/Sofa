@@ -710,14 +710,15 @@ class GestoreDownload:
 
     # --- Soulseek ------------------------------------------------------------------
     async def da_soulseek(self, id_download: int, utente: str, file: list[dict], dove: str,
-                          provati: list[str]) -> None:
+                          provati: list[str], nota: str = "") -> None:
         """Mette in coda su slskd i file di un utente, per una voce già in elenco (la musica).
-        `dove`: la cartella dentro la musica (Artista/Album); `provati`: gli utenti di prima."""
+        `dove`: la cartella dentro la musica (Artista/Album); `provati`: gli utenti di prima;
+        `nota`: da mostrare a download finito (es. "c'è tutto l'album")."""
         cartella = f"mediabox-{id_download}-{len(provati) + 1}"
         await self.soulseek.scarica(utente, file, cartella)
         voce = self.archivio.download(id_download) or {}
         dati = {"utente": utente, "file": [f["filename"] for f in file], "dove": dove,
-                "provati": [*provati, utente], "dal": time.time()}
+                "provati": [*provati, utente], "dal": time.time(), "nota": nota}
         self.archivio.aggiorna_download(
             id_download, stato="in_corso", tipo="soulseek", nome_file=json.dumps(dati), hash="",
             percorso=str(self.config.cartella_download / "soulseek" / cartella),

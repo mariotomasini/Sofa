@@ -166,7 +166,8 @@ class ScaricaMusica:
             magnet=magnet, file_torrent=file_torrent, poster=copertina, cartella=cartella, solo_brano=solo_brano,
             id_download=id_download)
 
-    async def _soulseek(self, testo: str, scegli, id_download: int, dove: str, provati: list[str]) -> bool:
+    async def _soulseek(self, testo: str, scegli, id_download: int, dove: str, provati: list[str],
+                        nota: str = "") -> bool:
         """Prova su Soulseek: True se un utente ha il file e il download è partito."""
         if not self.con_soulseek or len(provati) >= MAX_UTENTI_SOULSEEK:
             return False
@@ -180,7 +181,7 @@ class ScaricaMusica:
             utente, file = scelto
             try:
                 await self.download.da_soulseek(id_download, utente, file if isinstance(file, list) else [file],
-                                                dove, provati)
+                                                dove, provati, nota)
                 return True
             except ErroreServizio as exc:  # quell'utente non è collegato: il prossimo
                 log.info("Soulseek, %s", exc.cosa)
@@ -305,6 +306,13 @@ class ScaricaMusica:
         if await self._soulseek(parole_ricerca(artista, titolo),
                                 lambda r, esclusi: scegli_brano(r, artista, titolo, esclusi),
                                 id_download, dove, provati or []):
+            return
+        # il brano da solo non c'è: la cartella del suo album, intera (si trova molto più facilmente)
+        if nome_album and normalizza(nome_album) != normalizza(titolo) and await self._soulseek(
+                parole_ricerca(artista, nome_album),
+                lambda r, esclusi: scegli_album(r, artista, nome_album, 0, esclusi, con_brano=titolo),
+                id_download, dove, provati or [],
+                nota=f"Il brano da solo non c'era: c'è tutto l'album \"{nome_album}\"."):
             return
         risultati = await self._cerca_indexer([f"{artista} {titolo}", f"{artista} {nome_album}"])
         # prima un torrent del brano stesso (o del singolo); se no l'album che lo contiene, solo quel file

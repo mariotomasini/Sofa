@@ -354,7 +354,7 @@ Per scaricare e ordinare musica in automatico attiva **Lidarr** (voce 3): cerchi
 Come funziona quando premi *Scarica*:
 
 1. Cerca chiede a Soulseek chi ha quel brano (o la cartella di quell'album, con circa il numero giusto di brani) e sceglie l'utente migliore: posto libero, coda corta, connessione veloce, MP3 di buona qualità o FLAC. Le versioni *live*, *remix* e simili si scartano, a meno che non le cerchi tu;
-2. per un brano si scarica solo quel file, non l'album intero. I file arrivano in `downloads/soulseek` e, finiti, Cerca li sposta in `media/musica/Artista/Album/`, dove li trovano Jellyfin e Navidrome;
+2. per un brano si scarica solo quel file, non l'album intero. Se però il brano da solo non si trova (capita spesso: il file ha un nome strano), Cerca cerca la **cartella del suo album** e, se dentro c'è proprio quel brano, scarica **l'album intero**: le cartelle degli album si trovano molto più facilmente dei singoli file. A download finito la pagina Download te lo dice. I file arrivano in `downloads/soulseek` e, finiti, Cerca li sposta in `media/musica/Artista/Album/`, dove li trovano Jellyfin e Navidrome;
 3. se quell'utente non manda niente per mezz'ora, o il download si interrompe, Cerca prova da solo **un altro utente** (fino a tre), e poi gli **indexer di Prowlarr**, come prima. Nella pagina Download vedi da chi arriva e a che posto sei in coda;
 4. se non c'è nemmeno sugli indexer, le ultime fonti sono **YouTube** e **SoundCloud** (vedi sotto).
 
