@@ -68,7 +68,7 @@ def preferenze(imp: Impostazioni) -> dict:
         # Coda: al massimo 8 download insieme, così la banda non si divide su decine
         # di torrent. Quelli lenti o senza fonti non contano e non tengono il posto
         # (prima le puntate restavano in attesa dietro torrent fermi). Gli
-        # "urgentissimi" partono comunque: Cerca li avvia forzati, fuori coda.
+        # "urgentissimi" Cerca li mette in cima alla coda, senza superare il massimo.
         "queueing_enabled": True,
         "max_active_downloads": 8,
         "max_active_torrents": 10,

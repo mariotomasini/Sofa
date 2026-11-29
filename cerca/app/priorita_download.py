@@ -13,7 +13,8 @@ siti degli anime). Nelle code dei siti degli anime (pochi alla volta) passa avan
 urgente; con la coda di qBittorrent accesa, in coda vanno prima i più urgenti.
 
 "Urgentissimo" scavalca tutto, film o serie, da qualunque fonte:
-- un torrent parte subito anche se la coda di qBittorrent è piena (avvio forzato);
+- un torrent va in cima alla coda di qBittorrent (parte appena si libera un posto: i download
+  insieme restano al massimo quelli impostati);
 - un download diretto entra anche se i posti del suo sito sono tutti occupati;
 - la musica da Soulseek, YouTube o SoundCloud urgentissima fa rallentare anche torrent e download diretti;
 - se la scheda aspetta ancora Radarr o Sonarr, la ricerca di una fonte parte subito (main.py).
@@ -40,8 +41,8 @@ PREDEFINITO = "medio"
 VALORE = {nome: i for i, nome in enumerate(LIVELLI)}
 URGENTISSIMO = VALORE["urgentissimo"]
 CHIAVE = "download_priorita"
-CHIAVE_FORZATI = "download_forzati"  # torrent con l'avvio forzato messo da noi (per toglierlo dopo)
-STATI_FERMATI = {"pausedDL", "stoppedDL", "error", "missingFiles"}  # fermati a mano o rotti: non si forzano
+# torrent con l'avvio forzato messo dalle versioni vecchie: lo si toglie, così rispettano la coda
+CHIAVE_FORZATI = "download_forzati"
 LENTO = 100 * 1024  # byte al secondo: abbastanza per non perdere le fonti, poco per non rubare banda
 STATI_ATTIVI_QBIT = {"downloading", "forcedDL"}  # sta davvero scaricando (non fermo, non senza fonti)
 DIMENTICA_DOPO = 3 * 24 * 3600  # una scheda che non si vede da 3 giorni: la sua priorità non serve più
@@ -87,14 +88,6 @@ def da_cambiare(torrent: list[dict], voluti: dict[str, int]) -> dict[int, list[s
         if h not in voluti and ora == LENTO:
             cambi.setdefault(0, []).append(h)
     return cambi
-
-
-def da_forzare(torrent: list[dict], livello_hash: Callable[[dict], int]) -> set[str]:
-    """I torrent urgentissimi ancora da finire: partono anche con la coda di qBittorrent piena.
-    Quelli fermati a mano restano fermi."""
-    return {t["hash"].lower() for t in torrent
-            if (t.get("progress") or 0) < 1 and t.get("state") not in STATI_FERMATI
-            and livello_hash(t) >= URGENTISSIMO}
 
 
 # --- gestore -------------------------------------------------------------------------
@@ -194,24 +187,19 @@ class PrioritaDownload:
         return [self.livello_download(v) for v in self.archivio.download_per_stato("in_corso")
                 if v.get("tipo") in ("soulseek", "audio_web") and (v.get("velocita") or 0) > 0]
 
-    async def _forza(self, torrent: list[dict]) -> None:
-        """Avvio forzato per gli urgentissimi; tolto (solo quello messo da noi) quando non lo sono più."""
-        voluti = da_forzare(torrent, self.livello_torrent)
-        esistenti = {t["hash"].lower() for t in torrent}
-        nostri = self._nostri_forzati() & esistenti
-        gia = {t["hash"].lower() for t in torrent if t.get("force_start")}
+    async def _togli_forzati(self, torrent: list[dict]) -> None:
+        """Toglie l'avvio forzato messo dalle versioni vecchie agli urgentissimi: ora vanno solo in
+        cima alla coda, senza superare il numero massimo di download insieme. Quello messo a mano resta."""
+        nostri = self._nostri_forzati()
+        if not nostri:
+            return
+        forzati = {t["hash"].lower() for t in torrent if t.get("force_start")}
         try:
-            if nuovi := sorted(voluti - gia):
-                await self.qbit.forza_avvio(nuovi, True)
-            if via := sorted(nostri - voluti):
-                await self.qbit.forza_avvio(via, False)
+            await self.qbit.forza_avvio(sorted(nostri & forzati), False)
         except ErroreServizio:
             return  # qBittorrent non risponde: si riprova al prossimo giro
-        # nostri: quelli forzati da noi che restano urgentissimi, più quelli forzati adesso
-        nostri = (nostri & voluti) | set(nuovi)
-        if nostri != self._forzati:
-            self._forzati = nostri
-            self.archivio.stato_scrivi(CHIAVE_FORZATI, json.dumps(sorted(nostri)))
+        self._forzati = set()
+        self.archivio.stato_scrivi(CHIAVE_FORZATI, "[]")
 
     async def applica(self, torrent: list[dict], http_attivi: set[int]) -> None:
         """Mette i limiti di velocità giusti (chiamata a ogni giro del controllo dei download)."""
@@ -226,7 +214,7 @@ class PrioritaDownload:
         for limite, hash_torrent in da_cambiare(torrent, voluti).items():
             with contextlib.suppress(ErroreServizio):
                 await self.qbit.limita_download(hash_torrent, limite)
-        await self._forza(torrent)
+        await self._togli_forzati(torrent)
 
     async def aggiorna_schede(self) -> None:
         if self.automatici is None:
