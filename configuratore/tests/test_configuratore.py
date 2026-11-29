@@ -1082,3 +1082,44 @@ def test_cartella_delle_richieste_di_riavvio(cartella):
     # la crea genera, con l'utente di mediabox: creata da Docker sarebbe di root e Cerca non ci scriverebbe
     assert (cartella / "richieste").is_dir()
     assert "      - ../richieste:/richieste\n" in (cartella / "generato" / "docker-compose.yml").read_text()
+
+
+def test_sonos_cartella_condivisa(cartella):
+    genera(Impostazioni.carica(cartella), cartella)
+    assert "samba:" not in (cartella / "generato" / "docker-compose.yml").read_text()  # spenta di base
+
+    with open(cartella / ".env", "a") as f:
+        f.write("WITH_SONOS=si\n")
+    genera(Impostazioni.carica(cartella), cartella)
+    compose = (cartella / "generato" / "docker-compose.yml").read_text()
+    blocco = compose.split("  samba:", 1)[1].split("\n\n", 1)[0]
+    password = leggi_env(cartella / ".env")["SONOS_PASSWORD"]
+    # la password si crea da sola, resta nel .env e non cambia alla volta dopo
+    assert len(password) == 10 and password.isalnum() and f'PASS: "{password}"' in blocco
+    genera(Impostazioni.carica(cartella), cartella)
+    assert leggi_env(cartella / ".env")["SONOS_PASSWORD"] == password
+    assert 'RW: "false"' in blocco and '"445:445"' in blocco and 'USER: "sonos"' in blocco
+    assert 'source: "D:/Mediabox/media/musica"' in blocco and "read_only: true" in blocco and "target: /shared" in blocco
+
+
+def test_sonos_non_su_windows(cartella):
+    from configuratore.web.procedura import scelte_attuali
+
+    with open(cartella / ".env", "a") as f:
+        f.write("WITH_SONOS=si\nPIATTAFORMA=windows\n")
+    genera(Impostazioni.carica(cartella), cartella)
+    assert "samba:" not in (cartella / "generato" / "docker-compose.yml").read_text()
+    valori = leggi_env(cartella / ".env")
+    assert "WITH_SONOS" not in [v["chiave"] for v in scelte_attuali(valori)["voci"]]
+    valori["PIATTAFORMA"] = "linux"
+    s = scelte_attuali(valori)
+    assert "WITH_SONOS" in [v["chiave"] for v in s["voci"]]
+    # Sonos spesso non conosce mediabox.local: nell'app va l'indirizzo IP
+    assert s["sonos"]["percorso"] == "//192.168.1.10/musica" and s["sonos"]["utente"] == "sonos"
+
+
+def test_piano_sonos_basta_ricreare():
+    from configuratore.piano_impostazioni import piano
+
+    p = piano({"WITH_SONOS", "SONOS_PASSWORD"})
+    assert p.configura == [] and p.prepara

@@ -400,6 +400,21 @@ Ogni settimana Cerca prepara per ognuno di casa una playlist **Scoperte · <data
 
 Nella pagina **Musica** trovi anche **Le tue playlist**, quelle importate e le scoperte, da ascoltare per intero. Toccando il lettore in basso si apre il **lettore grande**: copertina, barra per spostarsi nel brano, ordine casuale, ripeti, volume e i brani che vengono dopo. Si chiude con la freccia, con Esc o trascinandolo verso il basso.
 
+#### Ascoltare sulle casse Sonos
+
+Sonos non sa leggere Navidrome né Jellyfin, ma sa leggere una **cartella condivisa in rete**. Accendi **Musica sulle casse Sonos** nelle impostazioni (`/impostazioni`) e salva: mediabox condivide la cartella `media/musica` **in sola lettura** (Sonos non può cambiare né cancellare niente). Poi nell'app Sonos, **Impostazioni → Libreria musicale → Aggiungi cartella condivisa**, scrivi:
+
+- **Percorso**: `//192.168.1.10/musica`, con l'indirizzo IP del PC (Sonos spesso non conosce `mediabox.local`);
+- **Nome utente**: `sonos`;
+- **Password**: quella che mediabox crea da sola e mostra nelle impostazioni, sotto *Sonos* (è anche in `SONOS_PASSWORD` nel file `.env`).
+
+Sonos vede tutta la musica: i tuoi album, quella scaricata da Cerca, Lidarr e Soulseek, e i brani delle playlist importate (le playlist di Navidrome invece no: Sonos ha le sue). La libreria di Sonos si aggiorna da sola ogni giorno, o subito da *Libreria musicale → Aggiorna*.
+
+Cose da sapere:
+- **solo Linux**: usa la porta 445, che su Windows è del sistema. Se sul PC c'è già una condivisione di rete (Samba), la porta è occupata e la condivisione di mediabox non parte: `mediabox logs samba` lo dice;
+- serve un Sonos con l'app attuale (S2): i vecchissimi Sonos S1 usano un protocollo di rete troppo vecchio;
+- se la musica sta su un disco USB e lo scolleghi, Sonos non la trova finché non lo ricolleghi.
+
 #### Portare qui le playlist di Apple Music (o Spotify)
 
 In Cerca, pagina **Musica → Importa la tua musica** (`/musica/importa`).
