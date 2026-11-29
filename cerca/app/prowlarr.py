@@ -32,12 +32,17 @@ def e_italiano(nome: str) -> bool:
 
 
 RE_EPISODIO = re.compile(r"\bS(\d{1,2})[ ._-]?E(\d{1,3})\b", re.IGNORECASE)
+# più puntate in un torrent: "S03E01-22", "S03E01-E22", "S03E01 - E10"
+RE_INTERVALLO = re.compile(r"\bS(\d{1,2})[ ._-]?E(\d{1,3})[ ._]*-[ ._]*E?(\d{1,3})\b", re.IGNORECASE)
 RE_STAGIONE = re.compile(r"\b(?:S(\d{1,2})(?![ ._-]?E\d)|stagion[ei][ ._-]*(\d{1,2})|season[ ._-]*(\d{1,2}))\b",
                          re.IGNORECASE)
 
 
 def contenuto(nome: str) -> str:
-    """Cosa c'è nel torrent di una serie: "Stagione 2 · Episodio 3", "Stagione 1" o "" se non si capisce."""
+    """Cosa c'è nel torrent di una serie: "Stagione 2 · Episodio 3", "Stagione 2 · Episodi 1–10",
+    "Stagione 1" o "" se non si capisce."""
+    if (m := RE_INTERVALLO.search(nome)) and int(m.group(3)) > int(m.group(2)):
+        return f"Stagione {int(m.group(1))} · Episodi {int(m.group(2))}–{int(m.group(3))}"
     if m := RE_EPISODIO.search(nome):
         return f"Stagione {int(m.group(1))} · Episodio {int(m.group(2))}"
     if m := RE_STAGIONE.search(nome):
@@ -47,15 +52,21 @@ def contenuto(nome: str) -> str:
     return ""
 
 
+def con_and(testo: str) -> str:
+    """"Law & Order" come lo scrivono quasi tutti i torrent: "Law and Order"."""
+    return re.sub(r"\s*&\s*", " and ", testo or "")
+
+
 def corrisponde(nome: str, titoli: list[str], anno: str) -> bool:
     """Vero se il nome del torrent parla proprio di questo film.
 
     Gli indexer rispondono anche con risultati a caso (parole sparse, altri film):
     il titolo (italiano o originale, anche senza articolo) deve comparire intero nel
-    nome, e se il nome ha un anno deve essere quello del film (±1).
+    nome, e se il nome ha un anno deve essere quello del film (±1). La "&" vale "and"
+    ("Law & Order" e "Law.and.Order"), e va bene anche se il torrent la salta ("Law.Order").
     """
-    testo = f" {normalizza(nome)} "
-    normali = [n for t in titoli if (n := normalizza(t))]
+    testo = f" {normalizza(con_and(nome))} "
+    normali = [n for t in titoli for n in {normalizza(con_and(t)), normalizza(t)} if n]
     varianti = {v for n in normali for v in (n, _senza_articolo(n))}
     if not any(f" {v} " in testo for v in varianti):
         return False
@@ -189,7 +200,9 @@ class Prowlarr:
             return {"risultati": [], "avviso": "Nessun indexer configurato in Prowlarr.",
                     "cosa_fare": "Apri Prowlarr → Indicizzatori → Aggiungi indicizzatore."}
         titoli = list(dict.fromkeys(t.strip() for t in titoli if t and t.strip()))[:4]
-        risposte = await asyncio.gather(*(self._cerca_testo(t, categoria=5000) for t in titoli))
+        # con la "&" molti indexer non trovano i torrent scritti "and": si cercano tutti e due
+        ricerche = list(dict.fromkeys(v for t in titoli for v in (t, con_and(t))))
+        risposte = await asyncio.gather(*(self._cerca_testo(t, categoria=5000) for t in ricerche))
         grezzi = list({id_risultato(r): r for risposta in risposte for r in risposta}.values())
         await asyncio.to_thread(self.archivio.cache_scrivi, f"prowlarr:serie:{serie_id}", grezzi, 6 * 3600)
         torrent = [r for r in grezzi if r.get("protocol") == "torrent"]

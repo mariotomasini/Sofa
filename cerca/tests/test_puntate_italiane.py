@@ -41,6 +41,15 @@ def test_scegli_stagione_intera_se_ne_mancano_piu_puntate():
     assert scegli([pacchetto, singola], [(2, 4, 3)], "it", set()) == [(singola, [2])]
 
 
+def test_scegli_gruppo_di_puntate_solo_se_le_comprende_tutte():
+    gruppo = ris("g", "Law.and.Order.Organized.Crime.S03E01-22.ITA", "Stagione 3 · Episodi 1–22")
+    meta = ris("m", "Law.and.Order.Organized.Crime.S03E01-10.ITA", "Stagione 3 · Episodi 1–10")
+    mancanti = [(1, 3, 1), (2, 3, 15)]
+    assert scegli([meta, gruppo], mancanti, "it", set()) == [(gruppo, [1, 2])]
+    # un gruppo non è la puntata singola che ha all'inizio
+    assert scegli([meta], [(1, 3, 1)], "it", set()) == []
+
+
 def test_titoli_ricordati_italiano_prima(tmp_path):
     a = Archivio(tmp_path / "c.db")
     ricorda_titoli(a, 7, ["", "The Sea Beyond"])
