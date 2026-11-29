@@ -498,6 +498,7 @@ div.errore p, .nota p { margin: 2px 0 0; color: var(--testo-2); }
 .elenco-novita li { color: var(--testo-2); overflow-wrap: anywhere; }
 .elenco-novita strong { color: var(--testo); }
 .ora { display: grid; grid-template-columns: 104px minmax(0, 1fr) minmax(200px, 320px); gap: 24px; align-items: center; margin: 24px 0 32px; }
+.ora .ora-titolo { display: contents; }
 .ora .copertina img, .ora .copertina .senza-poster { width: 104px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--r); border: 1px solid var(--linea); }
 .ora h2 { font-size: 1.3rem; margin: 6px 0 14px; }
 .ora .cifre { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; font: .82rem var(--mono); color: var(--testo-2); }
@@ -508,6 +509,11 @@ div.errore p, .nota p { margin: 2px 0 0; color: var(--testo-2); }
 .linea-viva .tratto { fill: none; stroke: var(--lampada); stroke-width: 1.8; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .linea-viva .griglia-linea { stroke: var(--linea-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .linea-viva .testa { fill: var(--lampada); }
+.linea-viva .alone { fill: var(--lampada); opacity: 0; transform-box: fill-box; transform-origin: center; }
+.linea-viva .alone.viva { animation: alone-velocita 1.8s ease-out infinite; }
+@keyframes alone-velocita { from { opacity: .45; transform: scale(1); } to { opacity: 0; transform: scale(3.4); } }
+@media (prefers-reduced-motion: reduce) { .linea-viva .alone.viva { animation: none; } }
+.velocita-nome .quanti { color: var(--tenue); }
 .linea-valore { position: absolute; right: 0; top: 0; font-size: .8rem; color: var(--testo); }
 .griglia-download { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 16px; margin-top: 8px; }
 .scheda-download { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; cursor: pointer; min-width: 0; border-radius: var(--r); }

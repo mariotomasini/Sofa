@@ -127,6 +127,13 @@ class QBittorrent:
         await self._richiesta("POST", "torrents/setDownloadLimit",
                               data={"hashes": "|".join(hash_torrent), "limit": str(limite)})
 
+    async def forza_avvio(self, hash_torrent: list[str], forza: bool) -> None:
+        """Avvio forzato: il torrent scarica anche se la coda è piena (o lo si toglie)."""
+        if not hash_torrent:
+            return
+        await self._richiesta("POST", "torrents/setForceStart",
+                              data={"hashes": "|".join(hash_torrent), "value": "true" if forza else "false"})
+
     async def aggiungi_etichetta(self, hash_torrent: str, etichetta: str) -> None:
         await self._richiesta("POST", "torrents/addTags", data={"hashes": hash_torrent, "tags": etichetta})
 

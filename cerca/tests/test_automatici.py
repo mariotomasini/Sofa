@@ -246,3 +246,35 @@ def test_pagina_non_aspetta_radarr_e_sonarr_lenti(monkeypatch):
         return coda, lento
 
     assert asyncio.run(prova())[0] == [{"voce": "nuova"}]
+
+
+def test_urgentissimo_cerca_subito_solo_se_non_scarica_gia():
+    from types import SimpleNamespace
+
+    class Radarr:
+        def __init__(self):
+            self.cercati = []
+
+        async def cerca_di_nuovo(self, id_film):
+            self.cercati.append(id_film)
+
+    class Serie:
+        attivo = True
+
+        def __init__(self):
+            self.comandi = []
+
+        async def _api(self, metodo, percorso, json=None):
+            self.comandi.append(json)
+
+    radarr, serie = Radarr(), Serie()
+    a = Automatici(SimpleNamespace(lingue_audio=("it",)), radarr, serie)
+
+    async def coda():
+        return [{"gruppo": "film:2"}]
+
+    a.coda = coda
+    assert asyncio.run(a.cerca_subito("film:1")) and radarr.cercati == [1]
+    assert not asyncio.run(a.cerca_subito("film:2"))  # sta già scaricando
+    assert asyncio.run(a.cerca_subito("serie:5")) and serie.comandi == [{"name": "SeriesSearch", "seriesId": 5}]
+    assert not asyncio.run(a.cerca_subito("tmdb:9"))  # un download di Cerca: niente Radarr

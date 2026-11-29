@@ -383,6 +383,22 @@ class Automatici:
                 await self.radarr.cerca_di_nuovo(i)
         return "Ricerca avviata: se trovo una versione parte da sola."
 
+    async def cerca_subito(self, gruppo: str) -> bool:
+        """Urgentissimo su una scheda di Radarr o Sonarr che non sta scaricando: la ricerca di una
+        fonte parte adesso, senza aspettare il giro della notte. True se è partita."""
+        tipo, _, numero = gruppo.partition(":")
+        if tipo not in ("film", "serie") or not numero.isdigit():
+            return False
+        if any(v.get("gruppo") == gruppo for v in await self.coda()):
+            return False  # sta già scaricando: una ricerca nuova potrebbe solo cambiargli la fonte
+        if tipo == "film":
+            await self.radarr.cerca_di_nuovo(int(numero))
+        elif self.serie.attivo:
+            await self.serie._api("POST", "command", json={"name": "SeriesSearch", "seriesId": int(numero)})
+        else:
+            return False
+        return True
+
     async def stato_film(self, tmdb_id: int) -> dict:
         """Lo stato del film per la sua scheda: niente, cerco, in download, pronto."""
         film = await self.radarr.film(tmdb_id)

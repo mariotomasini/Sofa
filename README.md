@@ -231,7 +231,7 @@ I consigli, "Continua a guardare" e le piattaforme scelte sono di chi sta guarda
 1. Scrivi il titolo e premi **Cerca**.
 2. Scegli il film giusto dalle locandine.
 3. Nella scheda del film premi **Scarica**: mediabox sceglie da solo la versione migliore (prima in italiano), la scarica e la mette in Jellyfin con i sottotitoli. Il tasto lascia il posto allo stato: cerco, in coda, in download con la pellicola che avanza, pronto. Nella stessa scheda ci sono **Trailer** e, con la chiave TMDB, **Avvisami se diventa gratis**.
-4. Segui l'avanzamento nella pagina **Download**: in cima c'è quello che sta scaricando adesso, con la velocità dal vivo; sotto, una locandina per ogni film o serie con il suo stato. Tocca una locandina per vedere i singoli file. A download finito mediabox passa il film a Radarr, che lo rinomina e lo mette nella libreria **Film** di Jellyfin con la locandina. Lo stato diventa **"Pronto in Jellyfin"**.
+4. Segui l'avanzamento nella pagina **Download**: in cima c'è quello che sta scaricando adesso e la velocità di tutti i download insieme, dal vivo; sotto, una locandina per ogni film o serie con il suo stato. Tocca una locandina per vedere i singoli file. A download finito mediabox passa il film a Radarr, che lo rinomina e lo mette nella libreria **Film** di Jellyfin con la locandina. Lo stato diventa **"Pronto in Jellyfin"**.
 
 ### Cerca come app sul telefono
 
@@ -269,9 +269,9 @@ Per proteggerti da torrent falsi, qBittorrent **non scarica mai programmi** (`.e
 
 ### Priorità dei download
 
-Nella pagina **Download** tocca una copertina: in alto scegli la priorità di quel film, o di tutta la serie (anche le puntate che arriveranno dopo).
+Nella pagina **Download** tocca una copertina: in alto scegli la priorità di quel film, di quella musica o di tutta la serie (anche le puntate che arriveranno dopo). Si sceglie finché c'è qualcosa non ancora pronto, anche se il film aspetta ancora una fonte o ha avuto un problema.
 
-- **Urgentissimo**: va a tutta velocità e tutto il resto scende al minimo finché non finisce;
+- **Urgentissimo**: scavalca tutto, torrent e altre fonti. Il torrent parte subito anche se la coda di qBittorrent è piena; un download diretto non aspetta il suo turno sul sito; la musica da Soulseek o YouTube fa rallentare anche torrent e download diretti. Tutto il resto scende al minimo finché non finisce. Se il film o la serie aspetta ancora che Radarr o Sonarr trovino una fonte, la ricerca parte subito, senza aspettare la notte;
 - **Urgente**: passa davanti ai medi e ai bassi;
 - **Medio**: com'è sempre stato, tutti insieme. È la priorità di partenza di ogni download;
 - **Basso**: va al minimo finché c'è qualcosa di più importante da scaricare.
