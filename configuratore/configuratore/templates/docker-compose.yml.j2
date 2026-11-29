@@ -296,9 +296,10 @@ services:
       # deve esistere già (slskd non la crea e senza non parte): la prepara mediabox
       SLSKD_INCOMPLETE_DIR: /data/downloads/soulseek-incompleti
       SLSKD_SHARED_DIR: /musica
-      # condividere sì, ma senza occupare tutta la connessione di casa (KiB al secondo)
-      SLSKD_UPLOAD_SLOTS: "4"
-      SLSKD_UPLOAD_SPEED_LIMIT: "1024"
+      # il minimo per non passare da scrocconi: la musica resta condivisa, ma con 2 invii
+      # alla volta e al massimo 100 KiB al secondo in tutto (come qBittorrent)
+      SLSKD_UPLOAD_SLOTS: "2"
+      SLSKD_UPLOAD_SPEED_LIMIT: "100"
     ports:
       - "{{ SOULSEEK_PORT | default('50300') }}:{{ SOULSEEK_PORT | default('50300') }}"
     volumes:
