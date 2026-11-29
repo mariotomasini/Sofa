@@ -50,6 +50,9 @@ class Config:
     lidarr_chiave: str = field(default_factory=lambda: _env("LIDARR_API_KEY"))
     # Soulseek (slskd): la prima fonte della musica (vuoto = spento)
     soulseek_url: str = field(default_factory=lambda: _env("SOULSEEK_URL").rstrip("/"))
+    # YouTube (yt-dlp): l'ultima fonte della musica, se non c'è né su Soulseek né sugli indexer
+    musica_youtube: bool = field(
+        default_factory=lambda: _env("MUSICA_YOUTUBE", "si").lower() not in ("no", "0", "false", "off"))
     # Navidrome: la musica nelle app per telefono (vuoto = spento)
     navidrome_url: str = field(default_factory=lambda: _env("NAVIDROME_URL"))
     lingue_audio: tuple[str, ...] = field(default_factory=lambda: tuple(

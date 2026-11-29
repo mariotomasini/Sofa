@@ -1,5 +1,5 @@
 """Gestione dei download: HTTP diretto da Internet Archive e dai siti degli anime, torrent via
-qBittorrent, musica da Soulseek (slskd), e passaggio finale a Radarr (che mette il film in
+qBittorrent, musica da Soulseek (slskd) o da YouTube, e passaggio finale a Radarr (che mette il film in
 Jellyfin), a Sonarr o alla cartella della musica."""
 
 from __future__ import annotations
@@ -398,6 +398,8 @@ class GestoreDownload:
                     p.unlink()
         elif voce["tipo"] == "soulseek" and voce["stato"] != "importato":
             await self._togli_da_soulseek(voce)
+        elif voce["tipo"] == "youtube" and voce["stato"] != "importato":
+            await self._togli_cartella_youtube(voce)
         self.archivio.elimina_download(id_download)
 
     # --- download HTTP -----------------------------------------------------------
@@ -782,18 +784,30 @@ class GestoreDownload:
                 self.archivio.aggiorna_download(voce["id"], scaricati=scaricati, totale=totale,
                                                 velocita=int(velocita), messaggio=messaggio)
 
+    # --- YouTube ---------------------------------------------------------------------
+    def musica_finita(self, id_download: int) -> None:
+        """I brani da YouTube sono tutti arrivati (musica_download.py): si spostano nella musica."""
+        self._sottofondo(self._passa_a_radarr(id_download))
+
+    async def _togli_cartella_youtube(self, voce: dict) -> None:
+        if voce.get("percorso") and Path(voce["percorso"]).parent == self.config.cartella_download / "youtube":
+            await asyncio.to_thread(shutil.rmtree, voce["percorso"], True)
+
     async def _musica_pronta(self, voce: dict) -> None:
         """La musica è già nella sua cartella: si toglie il torrent (non i file) e si avvisa Jellyfin.
-        Quella da Soulseek prima si sposta nella cartella della musica."""
-        if voce["tipo"] == "soulseek":
+        Quella da Soulseek o da YouTube prima si sposta nella cartella della musica."""
+        nota = ""
+        if voce["tipo"] in ("soulseek", "youtube"):
             dati = dati_soulseek(voce)
-            destinazione = Path(self.config.cartella_musica) / (dati.get("dove") or "Soulseek")
+            nota = dati.get("nota") or ""
+            nome_fonte = "Soulseek" if voce["tipo"] == "soulseek" else "YouTube"
+            destinazione = Path(self.config.cartella_musica) / (dati.get("dove") or nome_fonte)
             if not await asyncio.to_thread(sposta_musica, Path(voce.get("percorso") or "-"), destinazione) \
                     and not await asyncio.to_thread(destinazione.is_dir):
-                raise ErroreServizio("I file scaricati da Soulseek non ci sono più.", "Premi \"Riprova\".")
+                raise ErroreServizio(f"I file scaricati da {nome_fonte} non ci sono più.", "Premi \"Riprova\".")
             self.archivio.aggiorna_download(voce["id"], percorso=str(destinazione))
             voce = {**voce, "percorso": str(destinazione)}
-            if self.soulseek is not None:
+            if voce["tipo"] == "soulseek" and self.soulseek is not None:
                 with contextlib.suppress(ErroreServizio):  # tolto dall'elenco di slskd (i file restano)
                     await self.soulseek.togli(dati.get("utente", ""), file_del_download(
                         await self.soulseek.trasferimenti(), dati.get("utente", ""), set(dati.get("file") or [])))
@@ -802,7 +816,7 @@ class GestoreDownload:
                 await self.qbit.elimina(voce["hash"], con_file=False)
         if voce.get("percorso"):
             await self.jellyfin.avvisa_nuovo(voce["percorso"])
-        self.archivio.aggiorna_download(voce["id"], stato="importato", messaggio="")
+        self.archivio.aggiorna_download(voce["id"], stato="importato", messaggio=nota)
         # i brani delle playlist importate: un avviso solo, a importazione finita (importa_musica.py)
         if self.notifica and voce.get("fonte") != FONTE_IMPORTAZIONE:
             await self.notifica("Pronto da ascoltare", f"{voce['titolo']} è in Jellyfin.",
@@ -917,6 +931,10 @@ class GestoreDownload:
         for voce in self.archivio.download_per_stato("in_corso", "importazione", "completato"):
             if voce["stato"] == "in_corso" and voce["tipo"] == "http":
                 self._avvia_http(voce["id"])
+            elif voce["stato"] == "in_corso" and voce["tipo"] == "youtube":  # yt-dlp si è fermato con Cerca
+                self.archivio.aggiorna_download(
+                    voce["id"], stato="errore", velocita=0,
+                    messaggio="Il download da YouTube si è interrotto (Cerca è ripartita). Premi \"Riprova\".")
             elif voce["stato"] in ("importazione", "completato"):
                 self.archivio.aggiorna_download(voce["id"], stato="completato")
                 self._sottofondo(self._passa_a_radarr(voce["id"]))

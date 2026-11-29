@@ -359,7 +359,7 @@ function avvisoLento(griglia, lento) {
 
 // --- elenco download (pagina Download e home) -----------------------------------------
 function htmlDownload(d, compatto = false) {
-  const fonte = { archive: "Internet Archive", prowlarr: "Indexer", manuale: "Torrent manuale", importazione: "Playlist importata", soulseek: "Soulseek", animeunity: "AnimeUnity", animeworld: "AnimeWorld", streamingcommunity: "StreamingCommunity" }[d.fonte] || d.fonte;
+  const fonte = { archive: "Internet Archive", prowlarr: "Indexer", manuale: "Torrent manuale", importazione: "Playlist importata", soulseek: "Soulseek", youtube: "YouTube", animeunity: "AnimeUnity", animeworld: "AnimeWorld", streamingcommunity: "StreamingCommunity" }[d.fonte] || d.fonte;
   if (compatto) {
     const riga = d.stato === "in_corso"
       ? `${Math.round(d.percentuale)}% · ${esc(d.scaricati_testo)} di ${esc(d.totale_testo)}${d.velocita_testo ? " · " + esc(d.velocita_testo) : ""}`
