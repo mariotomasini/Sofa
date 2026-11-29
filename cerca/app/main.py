@@ -41,6 +41,7 @@ from .animeunity import (
 )
 from .animeworld import AnimeWorld
 from .archive import InternetArchive
+from .audio_web import SoundCloud, YouTube
 from .automatici import Automatici
 from .avvisami import Avvisami
 from .avvisi_italiano import AvvisiItaliano
@@ -137,7 +138,8 @@ class Servizi:
         self.deezer = Deezer(self.archivio, client)
         self.soulseek = Soulseek(config, client)
         self.download.soulseek = self.soulseek
-        self.scarica_musica = ScaricaMusica(config, self.deezer, self.prowlarr, self.download, self.soulseek)
+        self.scarica_musica = ScaricaMusica(config, self.deezer, self.prowlarr, self.download, self.soulseek,
+                                            [YouTube(config), SoundCloud(config)])
         self.download.ripiego_musica = self.scarica_musica.ripiego
         self.importa_musica = ImportaMusica(config, self.archivio, client, self.deezer, self.scarica_musica,
                                             self.avvisami.notifica)
@@ -1315,7 +1317,8 @@ class Priorita(BaseModel):
 
 
 SPIEGA_PRIORITA = {
-    "urgentissimo": "va a tutta velocità e tutto il resto scende al minimo finché non finisce.",
+    "urgentissimo": "scavalca tutto, torrent e altre fonti: parte subito e il resto scende al minimo finché "
+                    "non finisce.",
     "urgente": "passa davanti ai medi e ai bassi, che rallentano finché non finisce.",
     "medio": "scarica insieme agli altri, come sempre.",
     "basso": "va al minimo finché c'è qualcosa di più importante da scaricare.",
@@ -1330,7 +1333,14 @@ async def api_download_priorita(request: Request, corpo: Priorita):
     with contextlib.suppress(Exception):  # subito, senza aspettare il prossimo giro (15 secondi)
         await s.priorita.applica(await s.qbit.tutti(), s.download.http_attivi())
     nome = corpo.livello.capitalize()
-    return {"livello": corpo.livello, "messaggio": f"{nome}: {SPIEGA_PRIORITA[corpo.livello]}"}
+    messaggio = f"{nome}: {SPIEGA_PRIORITA[corpo.livello]}"
+    if corpo.livello == "urgentissimo":
+        try:
+            if await s.automatici.cerca_subito(corpo.gruppo):
+                messaggio += " Cerco subito una fonte."
+        except ErroreServizio as exc:
+            log.info("Ricerca subito non partita: %s", exc.cosa)
+    return {"livello": corpo.livello, "messaggio": messaggio}
 
 
 @app.post("/api/avvisi-lingua/visti")

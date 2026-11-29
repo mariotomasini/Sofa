@@ -7,10 +7,12 @@ from app.gruppi_download import raggruppa
 from app.ordine_download import ordine_voluto
 from app.priorita_download import (
     CHIAVE,
+    CHIAVE_FORZATI,
     LENTO,
     PrioritaDownload,
     TurnoConPriorita,
     da_cambiare,
+    da_forzare,
     limiti_voluti,
     valore,
 )
@@ -97,13 +99,20 @@ class ArchivioFinto:
     def download_per_hash(self, h):
         return next((d for d in self.voci.values() if d.get("hash") == h), None)
 
+    def download_per_stato(self, *stati):
+        return [d for d in self.voci.values() if d.get("stato") in stati]
+
 
 class QbitFinto:
     def __init__(self):
         self.limiti = []
+        self.forzati = []
 
     async def limita_download(self, hash_torrent, limite):
         self.limiti.append((sorted(hash_torrent), limite))
+
+    async def forza_avvio(self, hash_torrent, forza):
+        self.forzati.append((sorted(hash_torrent), forza))
 
 
 def test_imposta_ricorda_e_medio_non_si_salva():
@@ -170,7 +179,7 @@ def test_turno_annullato_mentre_aspetta_non_blocca_gli_altri():
     async def prova():
         turno = TurnoConPriorita(1)
         await turno.entra(lambda: MEDIO)
-        annullato = asyncio.create_task(turno.entra(lambda: URGENTISSIMO))
+        annullato = asyncio.create_task(turno.entra(lambda: URGENTE))
         dopo = asyncio.create_task(turno.entra(lambda: BASSO))
         await asyncio.sleep(0)
         annullato.cancel()
@@ -180,3 +189,50 @@ def test_turno_annullato_mentre_aspetta_non_blocca_gli_altri():
         return turno.occupati
 
     assert asyncio.run(prova()) == 1
+
+
+# --- urgentissimo scavalca tutto -------------------------------------------------------
+
+def test_turno_urgentissimo_entra_anche_con_i_posti_pieni():
+    async def prova():
+        turno = TurnoConPriorita(1)
+        await turno.entra(lambda: MEDIO)
+        await asyncio.wait_for(turno.entra(lambda: URGENTISSIMO), 1)  # non aspetta
+        turno.esci()
+        turno.esci()
+        return turno.occupati
+
+    assert asyncio.run(prova()) == 0
+
+
+def test_si_forzano_solo_gli_urgentissimi_non_fermati_a_mano():
+    livelli = {"a" * 40: URGENTISSIMO, "b" * 40: URGENTISSIMO, "c" * 40: URGENTE, "d" * 40: URGENTISSIMO}
+    torrent = [t("a", stato="queuedDL"), t("b", stato="pausedDL"), t("c", stato="queuedDL"), t("d", progresso=1)]
+    assert da_forzare(torrent, lambda x: livelli[x["hash"]]) == {"a" * 40}
+
+
+def test_musica_urgentissima_rallenta_anche_i_torrent():
+    voluti, _ = limiti_voluti([t("a")], lambda _x: URGENTE, {}, [URGENTISSIMO])
+    assert voluti == {"a" * 40: LENTO}
+
+
+def test_avvio_forzato_messo_e_poi_tolto():
+    archivio = ArchivioFinto()
+    qbit = QbitFinto()
+    p = PrioritaDownload(archivio, qbit)
+    p.imposta("film:7", "urgentissimo")
+    p.ricorda_coda([{"hash": "a" * 40, "gruppo": "film:7"}])
+    asyncio.run(p.applica([t("a", stato="queuedDL"), t("b", stato="queuedDL")], set()))
+    assert qbit.forzati == [(["a" * 40], True)] and "a" * 40 in archivio.dati[CHIAVE_FORZATI]
+    # torna medio: si toglie l'avvio forzato messo da noi, non quello di un altro torrent
+    p.imposta("film:7", "medio")
+    qbit.forzati.clear()
+    asyncio.run(p.applica([{**t("a"), "force_start": True}, {**t("b"), "force_start": True}], set()))
+    assert qbit.forzati == [(["a" * 40], False)] and archivio.dati[CHIAVE_FORZATI] == "[]"
+
+
+def test_un_film_che_aspetta_radarr_puo_diventare_urgentissimo():
+    attesa = [{"gruppo": "film:3", "gruppo_titolo": "Dune", "tipo": "film", "titolo": "Dune"}]
+    assert raggruppa([], attesa, [])[0]["priorita_modificabile"]
+    problema = [{"id": 1, "titolo": "Rotto", "tmdb_id": 5, "anno": "", "stato": "errore"}]
+    assert raggruppa([], [], problema)[0]["priorita_modificabile"]

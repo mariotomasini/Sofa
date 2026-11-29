@@ -109,8 +109,17 @@ function scorriPellicole(radice = document) {
   radice.querySelectorAll(".pellicola.viva .fori").forEach((f) => {
     if (pellicoleViste.has(f)) return;
     pellicoleViste.add(f);
-    G.fromTo(f, { x: 0 }, { x: -10, duration: 0.5, ease: "none", repeat: -1 });
+    f._scorre = G.fromTo(f, { x: 0 }, { x: -10, duration: 0.5, ease: "none", repeat: -1 });
+    if (f.parentElement.dataset.ferma) f._scorre.pause();
   });
+}
+
+// La pellicola scorre solo se arrivano dati: a velocità zero sta ferma (non finge di scaricare)
+function muoviPellicola(pellicola, inMovimento) {
+  if (!pellicola) return;
+  if (inMovimento) delete pellicola.dataset.ferma; else pellicola.dataset.ferma = "1";
+  const scorre = (pellicola.querySelector(".fori") || {})._scorre;
+  if (scorre) inMovimento ? scorre.resume() : scorre.pause();
 }
 
 // --- tutto quello che compare nella pagina riceve il suo movimento ------------------------
@@ -437,32 +446,94 @@ function muoviLancetta(svg) {
 }
 
 // --- linea dal vivo della velocità (live-line-chart di bklit-ui) ----------------------------
-// Tiene gli ultimi campioni e scorre a sinistra a ogni nuovo valore.
-function lineaDalVivo(contenitore, { campioni = 40, formato = (v) => v } = {}) {
-  const valori = [];
-  contenitore.innerHTML = '<svg class="linea-viva" preserveAspectRatio="none" aria-hidden="true"></svg><span class="linea-valore num"></span>';
-  const svg = contenitore.querySelector("svg"), etichetta = contenitore.querySelector(".linea-valore");
-  function disegna() {
-    const W = contenitore.clientWidth || 300, H = contenitore.clientHeight || 72;
-    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    if (valori.length < 2) { svg.innerHTML = ""; return; }
-    const massimo = Math.max(...valori) * 1.15 || 1;
-    const passo = W / (campioni - 1);
-    const pt = valori.map((v, i) => [W - (valori.length - 1 - i) * passo, H - 4 - (v / massimo) * (H - 12)]);
-    const linea = pt.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
-    const [ux, uy] = pt[pt.length - 1];
-    svg.innerHTML = `<defs><linearGradient id="sfuma-velocita" x1="0" x2="0" y1="0" y2="1">` +
-      `<stop offset="0" stop-color="var(--lampada)" stop-opacity=".28"/><stop offset="1" stop-color="var(--lampada)" stop-opacity="0"/></linearGradient></defs>` +
-      `<path d="M0 ${H - 4}H${W}" class="griglia-linea"/><path d="${linea}L${ux.toFixed(1)} ${H}L${pt[0][0].toFixed(1)} ${H}Z" fill="url(#sfuma-velocita)"/>` +
-      `<path d="${linea}" class="tratto"/><circle cx="${ux.toFixed(1)}" cy="${uy.toFixed(1)}" r="3.5" class="testa"/>`;
+// Tiene gli ultimi campioni su tutta la larghezza: i primi si allargano finché la linea non è
+// piena, poi scorre a sinistra. Ogni passaggio è morbido (curva, scala e cifra si muovono insieme),
+// la linea di base resta ferma e la testa pulsa solo se sta scaricando.
+let numeroLinee = 0;
+function curvaMonotona(pt) {
+  const n = pt.length;
+  if (n < 2) return "";
+  const dx = [], m = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx[i] = pt[i + 1][0] - pt[i][0];
+    m[i] = dx[i] ? (pt[i + 1][1] - pt[i][1]) / dx[i] : 0;
   }
+  const t = [m[0]];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  t[n - 1] = m[n - 2];
+  for (let i = 0; i < n - 1; i++) {  // niente gobbe oltre i valori veri (Fritsch-Carlson)
+    if (!m[i]) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  let d = `M${pt[0][0].toFixed(1)} ${pt[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = pt[i], [x1, y1] = pt[i + 1], h = dx[i] / 3;
+    d += `C${(x0 + h).toFixed(1)} ${(y0 + t[i] * h).toFixed(1)} ${(x1 - h).toFixed(1)} ${(y1 - t[i + 1] * h).toFixed(1)} ` +
+      `${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  }
+  return d;
+}
+
+function lineaDalVivo(contenitore, { campioni = 30, formato = (v) => v } = {}) {
+  const valori = [];
+  const id = `linea-${++numeroLinee}`;
+  contenitore.innerHTML = `<svg class="linea-viva" aria-hidden="true"><defs>` +
+    `<linearGradient id="${id}-sfuma" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--lampada)" stop-opacity=".28"/>` +
+    `<stop offset="1" stop-color="var(--lampada)" stop-opacity="0"/></linearGradient>` +
+    `<clipPath id="${id}-taglio"><rect x="0" y="-10" width="0" height="0"/></clipPath></defs>` +
+    `<path class="griglia-linea"/><g clip-path="url(#${id}-taglio)"><path class="area" fill="url(#${id}-sfuma)"/>` +
+    `<path class="tratto"/></g><circle class="alone" r="3.5"/><circle class="testa" r="3.5"/></svg>` +
+    '<span class="linea-valore num"></span>';
+  const svg = contenitore.querySelector("svg"), etichetta = contenitore.querySelector(".linea-valore");
+  const [taglio, griglia, area, tratto, alone, testa] =
+    ["clipPath rect", ".griglia-linea", ".area", ".tratto", ".alone", ".testa"].map((s) => svg.querySelector(s));
+  // den: in quanti passi si divide la larghezza; scorri: di quanto la linea è ancora spostata a destra
+  const vista = { den: 1, scorri: 0, massimo: 1, cifra: 0 };
+
+  function disegna() {
+    const W = svg.clientWidth || 300, H = svg.clientHeight || 64;
+    const destra = W - 5, alto = 6, basso = H - 4;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    taglio.setAttribute("width", destra + 1);
+    taglio.setAttribute("height", H + 20);
+    griglia.setAttribute("d", `M0 ${basso}H${W}`);
+    if (!valori.length) { area.removeAttribute("d"); tratto.removeAttribute("d"); return; }
+    const y = (v) => basso - (v / (vista.massimo || 1)) * (basso - alto);
+    const pt = valori.length === 1 ? [[0, y(valori[0])], [destra, y(valori[0])]]
+      : valori.map((v, i) => [destra * (i + vista.scorri) / vista.den, y(v)]);
+    const linea = curvaMonotona(pt);
+    tratto.setAttribute("d", linea);
+    area.setAttribute("d", `${linea}L${pt[pt.length - 1][0].toFixed(1)} ${basso}L${pt[0][0].toFixed(1)} ${basso}Z`);
+    // la testa sta sulla linea, al bordo destro: il punto nuovo arriva da fuori, lei lo aspetta lì
+    let k = pt.findIndex(([x]) => x >= destra - 0.5);
+    if (k < 0) k = pt.length - 1;
+    const [x1, y1] = pt[k], [x0, y0] = pt[Math.max(k - 1, 0)];
+    const ux = Math.min(x1, destra), uy = x1 > x0 ? y0 + (y1 - y0) * (ux - x0) / (x1 - x0) : y1;
+    for (const c of [testa, alone]) {
+      c.setAttribute("cx", ux.toFixed(1));
+      c.setAttribute("cy", uy.toFixed(1));
+    }
+    etichetta.textContent = formato(Math.round(vista.cifra));
+  }
+
+  if ("ResizeObserver" in window) new ResizeObserver(disegna).observe(contenitore);
   return {
     aggiungi(v) {
-      valori.push(Math.max(0, Number(v) || 0));
-      if (valori.length > campioni) valori.shift();
-      disegna();
-      etichetta.textContent = formato(valori[valori.length - 1]);
-      if (!FERMO) G.fromTo(svg, { x: (contenitore.clientWidth || 300) / (campioni - 1) }, { x: 0, duration: 0.6, ease: "power2.out" });
+      const nuovo = Math.max(0, Number(v) || 0);
+      const prima = valori.length;
+      valori.push(nuovo);
+      const pieno = valori.length > campioni;
+      if (pieno) valori.shift();
+      const verso = { den: Math.max(valori.length - 1, 1), scorri: 0, massimo: Math.max(...valori) * 1.15 || 1, cifra: nuovo };
+      // partenza: la linea di prima, con il punto nuovo ancora fuori a destra
+      if (pieno) Object.assign(vista, { den: verso.den, scorri: 1 });  // scorre a sinistra di un passo
+      else if (prima > 1) Object.assign(vista, { den: prima - 1, scorri: 0 });  // la linea si stringe
+      else Object.assign(vista, { den: 1, scorri: 0 });  // dal secondo valore: solo l'altezza cambia
+      alone.classList.toggle("viva", nuovo > 0);
+      if (FERMO || !prima) { Object.assign(vista, verso); disegna(); return; }
+      G.killTweensOf(vista);
+      G.to(vista, { ...verso, duration: 0.9, ease: "power2.out", onUpdate: disegna });
     },
   };
 }

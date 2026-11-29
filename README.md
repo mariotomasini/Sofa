@@ -231,7 +231,7 @@ I consigli, "Continua a guardare" e le piattaforme scelte sono di chi sta guarda
 1. Scrivi il titolo e premi **Cerca**.
 2. Scegli il film giusto dalle locandine.
 3. Nella scheda del film premi **Scarica**: mediabox sceglie da solo la versione migliore (prima in italiano), la scarica e la mette in Jellyfin con i sottotitoli. Il tasto lascia il posto allo stato: cerco, in coda, in download con la pellicola che avanza, pronto. Nella stessa scheda ci sono **Trailer** e, con la chiave TMDB, **Avvisami se diventa gratis**.
-4. Segui l'avanzamento nella pagina **Download**: in cima c'è quello che sta scaricando adesso, con la velocità dal vivo; sotto, una locandina per ogni film o serie con il suo stato. Tocca una locandina per vedere i singoli file. A download finito mediabox passa il film a Radarr, che lo rinomina e lo mette nella libreria **Film** di Jellyfin con la locandina. Lo stato diventa **"Pronto in Jellyfin"**.
+4. Segui l'avanzamento nella pagina **Download**: in cima c'è quello che sta scaricando adesso e la velocità di tutti i download insieme, dal vivo; sotto, una locandina per ogni film o serie con il suo stato. Tocca una locandina per vedere i singoli file. A download finito mediabox passa il film a Radarr, che lo rinomina e lo mette nella libreria **Film** di Jellyfin con la locandina. Lo stato diventa **"Pronto in Jellyfin"**.
 
 ### Cerca come app sul telefono
 
@@ -269,9 +269,9 @@ Per proteggerti da torrent falsi, qBittorrent **non scarica mai programmi** (`.e
 
 ### Priorità dei download
 
-Nella pagina **Download** tocca una copertina: in alto scegli la priorità di quel film, o di tutta la serie (anche le puntate che arriveranno dopo).
+Nella pagina **Download** tocca una copertina: in alto scegli la priorità di quel film, di quella musica o di tutta la serie (anche le puntate che arriveranno dopo). Si sceglie finché c'è qualcosa non ancora pronto, anche se il film aspetta ancora una fonte o ha avuto un problema.
 
-- **Urgentissimo**: va a tutta velocità e tutto il resto scende al minimo finché non finisce;
+- **Urgentissimo**: scavalca tutto, torrent e altre fonti. Il torrent parte subito anche se la coda di qBittorrent è piena; un download diretto non aspetta il suo turno sul sito; la musica da Soulseek, YouTube o SoundCloud fa rallentare anche torrent e download diretti. Tutto il resto scende al minimo finché non finisce. Se il film o la serie aspetta ancora che Radarr o Sonarr trovino una fonte, la ricerca parte subito, senza aspettare la notte;
 - **Urgente**: passa davanti ai medi e ai bassi;
 - **Medio**: com'è sempre stato, tutti insieme. È la priorità di partenza di ogni download;
 - **Basso**: va al minimo finché c'è qualcosa di più importante da scaricare.
@@ -354,8 +354,9 @@ Per scaricare e ordinare musica in automatico attiva **Lidarr** (voce 3): cerchi
 Come funziona quando premi *Scarica*:
 
 1. Cerca chiede a Soulseek chi ha quel brano (o la cartella di quell'album, con circa il numero giusto di brani) e sceglie l'utente migliore: posto libero, coda corta, connessione veloce, MP3 di buona qualità o FLAC. Le versioni *live*, *remix* e simili si scartano, a meno che non le cerchi tu;
-2. per un brano si scarica solo quel file, non l'album intero. I file arrivano in `downloads/soulseek` e, finiti, Cerca li sposta in `media/musica/Artista/Album/`, dove li trovano Jellyfin e Navidrome;
-3. se quell'utente non manda niente per mezz'ora, o il download si interrompe, Cerca prova da solo **un altro utente** (fino a tre), e poi gli **indexer di Prowlarr**, come prima. Nella pagina Download vedi da chi arriva e a che posto sei in coda.
+2. per un brano si scarica solo quel file, non l'album intero. Se però il brano da solo non si trova (capita spesso: il file ha un nome strano), Cerca cerca la **cartella del suo album** e, se dentro c'è proprio quel brano, scarica **l'album intero**: le cartelle degli album si trovano molto più facilmente dei singoli file. A download finito la pagina Download te lo dice. I file arrivano in `downloads/soulseek` e, finiti, Cerca li sposta in `media/musica/Artista/Album/`, dove li trovano Jellyfin e Navidrome;
+3. se quell'utente non manda niente per mezz'ora, o il download si interrompe, Cerca prova da solo **un altro utente** (fino a tre), e poi gli **indexer di Prowlarr**, come prima. Nella pagina Download vedi da chi arriva e a che posto sei in coda;
+4. se non c'è nemmeno sugli indexer, le ultime fonti sono **YouTube** e **SoundCloud** (vedi sotto).
 
 Da sapere (se non ti va bene, spegnilo dalle impostazioni):
 
@@ -364,6 +365,17 @@ Da sapere (se non ti va bene, spegnilo dalle impostazioni):
 - **l'account Soulseek si crea da solo**: nome utente `mediabox-…` e password casuale, scritti nel file `.env` (`SOULSEEK_UTENTE`, `SOULSEEK_PASSWORD`). Se ne hai già uno, scrivili lì e rilancia `mediabox configura`;
 - **senza aprire porte sul router** funziona lo stesso. Se apri la porta `50300` (TCP) verso il PC di mediabox, alcuni download in più riescono;
 - la pagina di slskd è in `http://mediabox.local/soulseek` (utente e password di amministrazione): da lì vedi i download, le ricerche e chi sta scaricando da te. slskd usa circa 200 MB di memoria.
+
+#### Le ultime fonti: YouTube e SoundCloud
+
+Se un brano non c'è né su Soulseek né sui tuoi indexer (o Prowlarr non risponde), Cerca lo prende da **YouTube** e, se lì non c'è o YouTube blocca, da **SoundCloud**, con **yt-dlp**, già dentro Cerca. Vale per i brani, gli album (un brano alla volta, in ordine: ogni brano dalla prima fonte che ce l'ha), le playlist importate e le scoperte.
+
+- Fra i risultati sceglie quello che è davvero il brano: prima i canali *Artista - Topic* di YouTube Music (l'audio del disco, senza parlato né scene del video) e i profili dell'artista, con la stessa durata del brano su Deezer. Le versioni *live*, *cover*, *remix*, *edit*, *bootleg*, *karaoke* e simili si scartano, a meno che non siano nel titolo del brano;
+- si scarica **solo l'audio, così com'è**: niente ricodifica, che peggiorerebbe la qualità. YouTube dà Opus o AAC (circa 130-160 kbps), SoundCloud MP3 a 128 kbps. È meno di un FLAC o di un MP3 a 320 kbps, per questo vengono per ultime;
+- **SoundCloud** serve soprattutto per artisti indipendenti, mixtape, remix e brani che su YouTube non ci sono. I brani ufficiali delle grandi etichette lì sono protetti o sono solo anteprime di 30 secondi: Cerca se ne accorge e li salta;
+- Cerca scrive artista, titolo, album e numero del brano nel file e mette la copertina di Deezer accanto: i brani arrivano in `media/musica/Artista/Album/`, come gli altri. Nella pagina Download la fonte è *YouTube* o *SoundCloud* e, per un album, vedi a che brano è arrivato; se qualche brano manca te lo dice;
+- ogni tanto YouTube blocca i download per qualche ora ("dimostra che non sei un robot"): intanto Cerca prova SoundCloud, e se non c'è neanche lì la pagina Download te lo dice; basta premere *Riprova* più tardi. I siti cambiano spesso: se non scarica più niente, `mediabox update` porta la versione nuova di yt-dlp;
+- per spegnerli scrivi `MUSICA_YOUTUBE=no` o `MUSICA_SOUNDCLOUD=no` nel file `.env` e rilancia `mediabox configura`. Cosa scaricare, e i diritti d'autore, lo decidi tu, come per il resto.
 
 #### Ascoltare dal telefono: Navidrome
 
@@ -396,7 +408,7 @@ In Cerca, pagina **Musica → Importa la tua musica** (`/musica/importa`).
 
 1. dal browser esporta le playlist in **CSV** con **TuneMyMusic** o **Soundiiz** (dall'iPhone Apple non lo permette): origine *Apple Music*, destinazione *File → CSV*. Per i preferiti esporta la playlist **Brani preferiti**;
 2. carica i file nella pagina. Le playlist vanno all'utente con cui sei entrato in Cerca: ognuno di casa importa le sue;
-3. i brani che hai già vanno subito nella playlist con lo stesso nome in Navidrome; gli altri Cerca li cerca su Deezer e li scarica da Soulseek (se è acceso) o dai tuoi indexer, tre alla volta. Man mano che arrivano entrano nella playlist; quelli di *Brani preferiti* diventano i tuoi preferiti. A fine lavoro ricevi un avviso (ntfy), con i brani non trovati elencati nella pagina e il tasto per riprovarli.
+3. i brani che hai già vanno subito nella playlist con lo stesso nome in Navidrome; gli altri Cerca li cerca su Deezer e li scarica da Soulseek (se è acceso), dai tuoi indexer o, come ultime fonti, da YouTube e SoundCloud, tre alla volta. Man mano che arrivano entrano nella playlist; quelli di *Brani preferiti* diventano i tuoi preferiti. A fine lavoro ricevi un avviso (ntfy), con i brani non trovati elencati nella pagina e il tasto per riprovarli.
 
 Con molti brani ci vogliono ore. Quanti se ne trovano dipende da Soulseek (se è acceso: di solito quasi tutti) e dagli indexer musicali che hai in Prowlarr. Se cambi la password del tuo utente in Navidrome, Cerca non riesce più a creare le tue playlist: la pagina te lo dice.
 
