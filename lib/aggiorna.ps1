@@ -86,6 +86,16 @@ function Aggiorna-Mediabox {
         Scrivi-StatoAggiornamento "errore" "Non riesco a controllare gli aggiornamenti: manca Internet?"
         Esci-ConErrore "Non riesco a controllare gli aggiornamenti." "Controlla la connessione a Internet e riprova."
     }
+    # si scarica PRIMA del backup: dopo, con tutti i servizi che ripartono insieme, GitHub può non
+    # rispondere per qualche minuto. Così l'installazione non ha più bisogno di Internet.
+    $esito = Invoca-Aggiornamento "scarica"
+    if ($esito -eq 3) {
+        Scrivi-Ok "mediabox è già all'ultima versione ($(Leggi-VersioneInstallata))"
+        return $false
+    }
+    if ($esito -ne 0) {
+        Esci-ConErrore "Non riesco a scaricare la versione nuova." "Riprova più tardi: mediabox continua a funzionare con la versione di prima."
+    }
     [void](Esegui-Backup)
     $esito = Invoca-Aggiornamento "installa"
     if ($esito -eq 3) { return $false }

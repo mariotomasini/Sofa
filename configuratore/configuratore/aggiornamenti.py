@@ -39,6 +39,11 @@ RAMO = "main"
 INSTALLATA = ".versione-installata"
 STATO = "aggiornamento.stato"
 PIANO = "generato/aggiornamento.json"
+# la versione nuova scaricata PRIMA del backup: dopo, con tutti i servizi che ripartono insieme,
+# il PC può non riuscire a raggiungere GitHub per qualche minuto (e l'aggiornamento falliva)
+SCARICATO = "generato/aggiornamento-scaricato.zip"
+SCARICATO_INFO = "generato/aggiornamento-scaricato.json"
+ATTESE_RETE = (5, 20, 40)  # secondi tra un tentativo e l'altro, se la rete ha un intoppo
 # Quello che appartiene a questo PC e non si tocca mai
 DA_LASCIARE = {
     ".git", ".env", "generato", "backup", "dischi.json", "installazione.log", "installazione.stato",
@@ -91,13 +96,16 @@ def perche_rete(exc: BaseException) -> str:
     return f"errore di rete ({type(exc).__name__}). Controlla la connessione a Internet e riprova tra qualche minuto."
 
 
-def _con_un_tentativo_in_piu(client: httpx.Client, url: str) -> httpx.Response:
-    """Un intoppo di rete passeggero non deve far fallire tutto l'aggiornamento."""
-    try:
-        return client.get(url)
-    except httpx.HTTPError:
-        time.sleep(5)
-        return client.get(url)
+def _con_un_tentativo_in_piu(client: httpx.Client, url: str, insisti: bool = True, **kw) -> httpx.Response:
+    """Un intoppo di rete passeggero non deve far fallire tutto l'aggiornamento: si riprova
+    qualche volta, aspettando sempre di più (in tutto poco più di un minuto). Con insisti=False
+    (il controllo dalla pagina, che non deve far aspettare) un tentativo solo in più, dopo 5 secondi."""
+    for attesa in ATTESE_RETE if insisti else ATTESE_RETE[:1]:
+        try:
+            return client.get(url, **kw)
+        except httpx.HTTPError:
+            time.sleep(attesa)
+    return client.get(url, **kw)
 
 
 # --- versioni ---------------------------------------------------------------------------------------
@@ -127,14 +135,14 @@ def piu_nuova(nuova: str, attuale: str) -> bool:
     return _numeri(nuova) > _numeri(attuale)
 
 
-def ultima(cartella: Path, client: httpx.Client | None = None) -> dict:
+def ultima(cartella: Path, client: httpx.Client | None = None, insisti: bool = False) -> dict:
     """L'ultima versione su GitHub. Solleva ErroreAggiornamento se GitHub non risponde."""
     repo = _repo(cartella)
     api = _api(cartella)
     proprio = client is None
     client = client or _client()
     try:
-        r = _con_un_tentativo_in_piu(client, f"{api}/repos/{repo}/releases/latest")
+        r = _con_un_tentativo_in_piu(client, f"{api}/repos/{repo}/releases/latest", insisti)
         if r.status_code == 200:
             d = r.json()
             return {"fonte": "release", "id": d.get("tag_name", ""), "versione": d.get("tag_name", "").lstrip("v"),
@@ -142,7 +150,7 @@ def ultima(cartella: Path, client: httpx.Client | None = None) -> dict:
                     "archivio": d.get("zipball_url") or f"{api}/repos/{repo}/zipball/{d.get('tag_name')}"}
         if r.status_code not in (404,):
             raise ErroreAggiornamento(f"GitHub ha risposto con un errore ({r.status_code}).")
-        r = client.get(f"{api}/repos/{repo}/commits/{RAMO}")
+        r = _con_un_tentativo_in_piu(client, f"{api}/repos/{repo}/commits/{RAMO}", insisti)
         if r.status_code != 200:
             raise ErroreAggiornamento(f"GitHub ha risposto con un errore ({r.status_code}).")
         d = r.json()
@@ -379,28 +387,85 @@ def _estrai(archivio: bytes, dove: Path) -> Path:
     return radici[0]
 
 
+def _scarica_archivio(client: httpx.Client, nuova: dict) -> bytes:
+    try:
+        r = _con_un_tentativo_in_piu(client, nuova["archivio"], headers={"Accept": "*/*"})
+        r.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise ErroreAggiornamento(f"Non riesco a scaricare la versione nuova: {perche_rete(exc)}") from exc
+    return r.content
+
+
+def scarica(cartella: Path, client: httpx.Client | None = None) -> dict | None:
+    """Scarica la versione nuova e la tiene pronta in generato/, senza installarla: così l'installazione,
+    dopo il backup, non ha più bisogno di Internet. None se non c'è niente di nuovo."""
+    proprio = client is None
+    client = client or _client()
+    try:
+        scrivi_stato(cartella, "controllo", "Controllo se c'è una versione nuova…")
+        nuova = ultima(cartella, client, insisti=True)
+        if not c_e_di_nuovo(installata(cartella), nuova):
+            scrivi_stato(cartella, "aggiornato", "mediabox è già all'ultima versione.")
+            return None
+        scrivi_stato(cartella, "scarico", "Scarico la versione nuova…")
+        contenuto = _scarica_archivio(client, nuova)
+        _scrivi_sicuro(cartella / SCARICATO, contenuto)
+        _scrivi_sicuro(cartella / SCARICATO_INFO, json.dumps(nuova, ensure_ascii=False).encode())
+        return nuova
+    except ErroreAggiornamento as exc:
+        scrivi_stato(cartella, "errore", str(exc))
+        raise
+    finally:
+        if proprio:
+            client.close()
+
+
+def _gia_scaricata(cartella: Path) -> tuple[dict, bytes] | None:
+    """La versione scaricata prima del backup (con "scarica"), se c'è ed è intera."""
+    try:
+        nuova = json.loads((cartella / SCARICATO_INFO).read_text(encoding="utf-8"))
+        contenuto = (cartella / SCARICATO).read_bytes()
+    except (OSError, ValueError):
+        return None
+    if not isinstance(nuova, dict) or not nuova.get("id") or not contenuto:
+        return None
+    return nuova, contenuto
+
+
+def _togli_scaricata(cartella: Path) -> None:
+    for nome in (SCARICATO, SCARICATO_INFO):
+        (cartella / nome).unlink(missing_ok=True)
+
+
 def installa(cartella: Path, client: httpx.Client | None = None) -> dict | None:
-    """Scarica e installa la versione nuova. Restituisce il piano, o None se non c'è niente di nuovo."""
+    """Installa la versione nuova: quella già scaricata con "scarica" se c'è (senza chiedere niente
+    a GitHub), se no la scarica adesso. Restituisce il piano, o None se non c'è niente di nuovo."""
     from .impostazioni import leggi_env
 
     proprio = client is None
     client = client or _client()
     try:
-        scrivi_stato(cartella, "controllo", "Controllo se c'è una versione nuova…")
         attuale = installata(cartella)
-        nuova = ultima(cartella, client)
+        pronta = _gia_scaricata(cartella)
+        if pronta is not None:
+            nuova, contenuto = pronta
+        else:
+            scrivi_stato(cartella, "controllo", "Controllo se c'è una versione nuova…")
+            nuova = ultima(cartella, client, insisti=True)
+            contenuto = b""
         if not c_e_di_nuovo(attuale, nuova):
+            _togli_scaricata(cartella)
             scrivi_stato(cartella, "aggiornato", "mediabox è già all'ultima versione.")
             return None
-        scrivi_stato(cartella, "scarico", "Scarico la versione nuova…")
-        try:
-            r = client.get(nuova["archivio"], headers={"Accept": "*/*"})
-            r.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise ErroreAggiornamento(f"Non riesco a scaricare la versione nuova: {perche_rete(exc)}") from exc
+        if not contenuto:
+            scrivi_stato(cartella, "scarico", "Scarico la versione nuova…")
+            contenuto = _scarica_archivio(client, nuova)
         scrivi_stato(cartella, "installo", "Installo i file cambiati…")
         with tempfile.TemporaryDirectory(prefix="mediabox-aggiornamento-") as temporanea:
-            sorgente = _estrai(r.content, Path(temporanea))
+            try:
+                sorgente = _estrai(contenuto, Path(temporanea))
+            finally:
+                _togli_scaricata(cartella)  # rovinata o no, la prossima volta si riscarica
             prima = {nome: impronta(cartella / dir_) for nome, dir_ in COMPONENTI.items()}
             vecchio_esempio = leggi_env(cartella / ".env.example")
             cambiati = copia(sorgente, cartella)
@@ -437,11 +502,23 @@ def pulisci_temporanei(cartella: Path) -> None:
 
 
 def main(cartella: Path, azione: str) -> int:
-    """python -m configuratore aggiornamento controlla|installa
+    """python -m configuratore aggiornamento controlla|scarica|installa
 
     Codici di uscita di "installa": 0 installato (piano in generato/aggiornamento.json),
     3 niente di nuovo, 1 errore. "controlla": 0 c'è una versione nuova, 3 no, 1 errore.
+    "scarica": 0 scaricata e pronta, 3 niente di nuovo, 1 errore.
     """
+    if azione == "scarica":
+        try:
+            nuova = scarica(cartella)
+        except ErroreAggiornamento as exc:
+            print(f"  × {exc}")
+            return 1
+        if nuova is None:
+            print("  √ mediabox è già all'ultima versione")
+            return 3
+        print(f"  √ Versione nuova scaricata: {nuova.get('messaggio') or nuova.get('id')}")
+        return 0
     if azione == "controlla":
         esito = controlla(cartella)
         print(json.dumps(esito, ensure_ascii=False, indent=2))
@@ -464,6 +541,6 @@ def main(cartella: Path, azione: str) -> int:
             nomi = ", ".join(i.removeprefix("IMG_").lower() for i in piano["immagini"])
             print(f"  · Programmi con versione nuova: {nomi}")
         return 0
-    print("Azioni: controlla, installa")
+    print("Azioni: controlla, scarica, installa")
     return 2
 
