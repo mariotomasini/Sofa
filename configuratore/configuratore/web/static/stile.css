@@ -225,3 +225,9 @@ body.in-impostazioni .passo h1 { font-size: 1.6rem; }
   margin-top: 14px; max-height: 220px; overflow: auto; padding: 12px; border-radius: 10px;
   background: rgba(0, 0, 0, .35); font-size: .8rem; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
 }
+
+/* Sonos: cosa scrivere nell'app */
+.dati-sonos { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem; margin: .8rem 0; align-items: baseline; }
+.dati-sonos dt { color: var(--tenue); }
+.dati-sonos dd { margin: 0; overflow-wrap: anywhere; }
+.dati-sonos code { user-select: all; }

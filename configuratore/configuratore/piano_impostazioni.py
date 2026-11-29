@@ -28,6 +28,9 @@ SERVIZI: dict[str, tuple[str, ...]] = {
     "WITH_ANIME": ("sonarr", "jellyfin"),
     "WITH_LIDARR": ("lidarr", "prowlarr", "jellyfin"),
     "WITH_NAVIDROME": ("navidrome",),
+    "WITH_SONOS": (),  # tutto con le variabili: basta ricrearlo, lo fa Docker
+    "SONOS_UTENTE": (),
+    "SONOS_PASSWORD": (),
     "WITH_SOULSEEK": (),  # si configura tutto con le variabili: basta ricrearlo, lo fa Docker
     "SOULSEEK_PORT": (),
     "WITH_IMMICH": ("immich",),
