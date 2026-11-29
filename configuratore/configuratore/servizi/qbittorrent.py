@@ -33,9 +33,10 @@ def preferenze(imp: Impostazioni) -> dict:
         "torrent_changed_tmm_enabled": True,
         "save_path_changed_tmm_enabled": True,
         "category_changed_tmm_enabled": True,
-        # Upload: 1 KiB/s (il valore è in byte al secondo)
-        "up_limit": 1024,
-        "alt_up_limit": 1024,
+        # Upload: 100 KiB/s (il valore è in byte al secondo). Lascia margine agli
+        # ACK TCP: con l'upload saturo anche il download rallenta.
+        "up_limit": 100 * 1024,
+        "alt_up_limit": 100 * 1024,
         # Rapporto 0: appena finito il download il torrent si ferma
         "max_ratio_enabled": True,
         "max_ratio": 0,
@@ -86,7 +87,7 @@ def configura(imp: Impostazioni, esito) -> None:
             client.post("/app/setPreferences", data={"json": json.dumps(preferenze(imp))}),
             "salvare le preferenze di qBittorrent",
         )
-        ok("Upload limitato a 1 KiB/s, rapporto 0 con torrent fermato, UPnP spento")
+        ok("Upload limitato a 100 KiB/s, rapporto 0 con torrent fermato, UPnP spento")
 
         esistenti = client.get("/torrents/categories").json()
         attive = [c for c in CATEGORIE if (c != "sonarr" or imp.sonarr) and (c != "lidarr" or imp.lidarr)]

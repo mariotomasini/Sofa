@@ -282,7 +282,7 @@ Quelli rallentati non si fermano: restano collegati alle fonti e ripartono a tut
 
 qBittorrent è impostato in modo fisso così:
 
-- upload limitato a **1 KiB/s**;
+- upload limitato a **100 KiB/s**;
 - rapporto massimo **0**: appena finito il download, il torrent si **ferma**;
 - **UPnP e NAT-PMP spenti**: nessuna porta viene aperta sul router.
 
@@ -739,7 +739,7 @@ Primo passo, sempre: `mediabox status`. Se un servizio è spento, usa `mediabox 
 ### Un torrent non parte o resta fermo
 
 - Se ha pochi o nessun **seed**, scegline un altro con più seed.
-- Il limite di upload a 1 KiB/s è voluto. Alcuni tracker privati però penalizzano chi non condivide: con quei tracker mediabox non è adatto.
+- Il limite di upload a 100 KiB/s è voluto. Alcuni tracker privati però penalizzano chi non condivide: con quei tracker mediabox non è adatto.
 
 ### La transcodifica non funziona (video a scatti, errore di riproduzione)
 
