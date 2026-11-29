@@ -4,8 +4,10 @@ import json
 from app.config import Config
 from app.db import Archivio
 from app.puntate_italiane import (
+    MAX_SERIE_DA_MIGLIORARE,
     PuntateItaliane,
     da_annullare,
+    file_in_altra_lingua,
     in_altra_lingua,
     ricorda_titoli,
     scegli,
@@ -167,6 +169,115 @@ def test_giro_veloce_non_cerca_le_mancanti(tmp_path, monkeypatch):
     download = FintoDownload()
     p = PuntateItaliane(Config(), a, FintaSerie(), FintoProwlarr(), download)
     assert asyncio.run(p.giro(solo_in_download=True)) == 0 and not download.avviati
+
+
+# --- puntate già scaricate in un'altra lingua -----------------------------------------------
+
+def file_ep(lingua_formato=None, lingue=(), tracce=""):
+    return {"customFormats": [{"name": f"Lingua · {lingua_formato}"}] if lingua_formato else [],
+            "languages": [{"name": x} for x in lingue], "mediaInfo": {"audioLanguages": tracce}}
+
+
+def test_file_in_altra_lingua():
+    lingue = ("it", "es", "en")
+    assert file_in_altra_lingua(file_ep("Inglese"), lingue)
+    assert file_in_altra_lingua(file_ep(lingue=["English"]), lingue)
+    assert not file_in_altra_lingua(file_ep("Italiano"), lingue)
+    assert not file_in_altra_lingua(file_ep("Inglese", tracce="eng/ita"), lingue)  # le tracce vere contano
+    assert not file_in_altra_lingua(file_ep(), lingue)  # lingua sconosciuta: non si tocca
+    assert not file_in_altra_lingua(None, lingue)
+
+
+class SerieDaMigliorare:
+    """Yaga: tre puntate scaricate (due in inglese, una in italiano a 720p); Mare fuori: una nuova."""
+    attivo = True
+
+    def __init__(self, mancanti=True):
+        self.mancanti = mancanti
+        self.chieste = []
+
+    async def _api(self, metodo, percorso, **kw):
+        self.chieste.append(percorso)
+        yaga = {"id": 8, "title": "Yaga", "alternateTitles": [], "images": []}
+        mare = {"id": 7, "title": "The Sea Beyond", "alternateTitles": [], "images": []}
+        if percorso == "queue":
+            return {"records": [], "totalRecords": 0}
+        if percorso == "wanted/missing":
+            righe = [{"id": 1, "seriesId": 7, "seasonNumber": 5, "episodeNumber": 1, "series": mare}]
+            return {"records": righe if self.mancanti else [], "totalRecords": len(righe) if self.mancanti else 0}
+        if percorso == "wanted/cutoff":
+            assert kw["params"]["includeEpisodeFile"] == "true"
+            return {"records": [
+                {"id": 21, "seriesId": 8, "seasonNumber": 1, "episodeNumber": 1, "series": yaga,
+                 "episodeFile": file_ep("Inglese")},
+                {"id": 22, "seriesId": 8, "seasonNumber": 1, "episodeNumber": 2, "series": yaga,
+                 "episodeFile": file_ep(lingue=["English"])},
+                {"id": 23, "seriesId": 8, "seasonNumber": 1, "episodeNumber": 3, "series": yaga,
+                 "episodeFile": file_ep("Italiano")},  # già in italiano, manca solo il 1080p: non si cerca
+            ], "totalRecords": 3}
+        raise AssertionError(percorso)
+
+
+class ProwlarrYaga(FintoProwlarr):
+    def __init__(self):
+        super().__init__()
+        self.cercate = []
+
+    async def cerca_serie(self, serie_id, titoli):
+        self.cercate.append(serie_id)
+        if serie_id != 8:
+            return {"risultati": []}
+        return {"risultati": [
+            ris("p", "Yaga.S01.iTALiAN.1080p", "Stagione 1"),
+            ris("q", "Yaga.S01E03.iTALiAN.1080p", "Stagione 1 · Episodio 3"),
+        ]}
+
+
+def test_giro_cerca_anche_le_puntate_gia_scaricate_in_un_altra_lingua(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROWLARR_API_KEY", "k")
+    a = Archivio(tmp_path / "c.db")
+    serie, prowlarr, download = SerieDaMigliorare(), ProwlarrYaga(), FintoDownload()
+    p = PuntateItaliane(Config(), a, serie, prowlarr, download)
+    assert asyncio.run(p.giro(da_migliorare=True)) == 1
+    assert prowlarr.cercate == [7, 8]  # prima le puntate nuove, poi quelle da migliorare
+    assert download.avviati[0]["titolo"] == "Yaga · Stagione 1"  # la stagione: mancano la 1 e la 2
+    stato = json.loads(a.stato_leggi("puntate_italiane"))
+    assert {"21", "22"} <= set(stato["avviate"]) and "23" not in stato["avviate"]
+    assert "8" in stato["migliorate"]
+    # al giro dopo sono già avviate: niente doppioni
+    assert asyncio.run(p.giro(da_migliorare=True)) == 0 and len(download.avviati) == 1
+
+
+def test_giro_normale_non_guarda_le_puntate_da_migliorare(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROWLARR_API_KEY", "k")
+    serie = SerieDaMigliorare()
+    p = PuntateItaliane(Config(), Archivio(tmp_path / "c.db"), serie, ProwlarrYaga(), FintoDownload())
+    asyncio.run(p.giro())
+    asyncio.run(p.giro(solo_in_download=True, da_migliorare=True))
+    assert "wanted/cutoff" not in serie.chieste
+
+
+class SerieMolteDaMigliorare(SerieDaMigliorare):
+    async def _api(self, metodo, percorso, **kw):
+        if percorso == "wanted/cutoff":
+            righe = [{"id": 100 + i, "seriesId": 100 + i, "seasonNumber": 1, "episodeNumber": 1,
+                      "series": {"id": 100 + i, "title": f"Serie {i}", "alternateTitles": [], "images": []},
+                      "episodeFile": file_ep("Inglese")} for i in range(MAX_SERIE_DA_MIGLIORARE + 3)]
+            return {"records": righe, "totalRecords": len(righe)}
+        return await super()._api(metodo, percorso, **kw)
+
+
+def test_le_serie_da_migliorare_si_cercano_a_turno(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROWLARR_API_KEY", "k")
+    prowlarr = ProwlarrYaga()
+    p = PuntateItaliane(Config(), Archivio(tmp_path / "c.db"), SerieMolteDaMigliorare(mancanti=False),
+                        prowlarr, FintoDownload())
+    asyncio.run(p.giro(da_migliorare=True))
+    primo = list(prowlarr.cercate)
+    assert len(primo) == MAX_SERIE_DA_MIGLIORARE
+    prowlarr.cercate.clear()
+    asyncio.run(p.giro(da_migliorare=True))
+    assert prowlarr.cercate[:3] == [100 + i for i in range(MAX_SERIE_DA_MIGLIORARE, MAX_SERIE_DA_MIGLIORARE + 3)]
 
 
 # --- ricerca forzata di puntate già scaricate ---------------------------------------------

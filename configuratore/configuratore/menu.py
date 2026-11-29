@@ -30,10 +30,11 @@ VOCI = [
     ("WITH_NAVIDROME", "Musica nelle app per telefono (Navidrome: Amperfy, Symfonium, Feishin)", ""),
     ("WITH_IMMICH", "Foto dei telefoni con i volti (Immich: ognuno vede solo le sue)", ""),
     ("WITH_SOULSEEK", "Musica da Soulseek (prima fonte della musica; condivide la tua musica, in sola lettura)", ""),
+    ("WITH_SONOS", "Musica sulle casse Sonos (cartella condivisa in rete, in sola lettura; solo Linux)", ""),
 ]
 PREDEFINITI = {
     "WITH_SONARR": "no", "WITH_ANIME": "no", "WITH_LIDARR": "no", "WITH_NAVIDROME": "si", "WITH_IMMICH": "no",
-    "WITH_SOULSEEK": "si",
+    "WITH_SOULSEEK": "si", "WITH_SONOS": "no",
     "WITH_BAZARR": "si",
     "WITH_TGARR": "si",
     "WITH_FLARESOLVERR": "si", "WITH_BESZEL": "no", "AGGIORNAMENTI_AUTOMATICI": "si",

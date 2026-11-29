@@ -359,7 +359,7 @@ function avvisoLento(griglia, lento) {
 
 // --- elenco download (pagina Download e home) -----------------------------------------
 function htmlDownload(d, compatto = false) {
-  const fonte = { archive: "Internet Archive", prowlarr: "Indexer", manuale: "Torrent manuale", importazione: "Playlist importata", soulseek: "Soulseek", animeunity: "AnimeUnity", animeworld: "AnimeWorld", streamingcommunity: "StreamingCommunity" }[d.fonte] || d.fonte;
+  const fonte = { archive: "Internet Archive", prowlarr: "Indexer", manuale: "Torrent manuale", importazione: "Playlist importata", soulseek: "Soulseek", youtube: "YouTube", soundcloud: "SoundCloud", animeunity: "AnimeUnity", animeworld: "AnimeWorld", streamingcommunity: "StreamingCommunity" }[d.fonte] || d.fonte;
   if (compatto) {
     const riga = d.stato === "in_corso"
       ? `${Math.round(d.percentuale)}% · ${esc(d.scaricati_testo)} di ${esc(d.totale_testo)}${d.velocita_testo ? " · " + esc(d.velocita_testo) : ""}`
@@ -478,7 +478,8 @@ const COLORE_STATO = { problema: "problema", download: "attivo", importazione: "
 
 // priorità di una scheda: urgentissimo, urgente, medio (per tutti, se non la cambi), basso
 const PRIORITA = [
-  ["urgentissimo", "Urgentissimo", "Va a tutta velocità: tutto il resto scende al minimo finché non finisce."],
+  ["urgentissimo", "Urgentissimo", "Scavalca tutto, torrent e altre fonti: parte subito, anche con la coda piena, " +
+    "e il resto scende al minimo finché non finisce. Se aspetta ancora una fonte, la cerco subito."],
   ["urgente", "Urgente", "Passa davanti ai medi e ai bassi, che rallentano finché non finisce."],
   ["medio", "Medio", "Scarica insieme agli altri, come sempre."],
   ["basso", "Basso", "Va al minimo finché c'è qualcosa di più importante da scaricare."],
@@ -493,7 +494,8 @@ function htmlBadgePriorita(g) {
 function htmlPriorita(g) {
   if (!g.priorita_modificabile) return "";
   const scelta = PRIORITA.find(([v]) => v === g.priorita) || PRIORITA[2];
-  const chi = g.tipo === "serie" ? "tutte le puntate di questa serie, anche quelle che arriveranno" : "questo download";
+  const chi = g.tipo === "serie" ? "tutte le puntate di questa serie, anche quelle che arriveranno"
+    : g.tipo === "film" ? "questo film" : "questo download";
   return `<span class="titolo-priorita" id="titolo-priorita">Priorità per ${chi}</span>` +
     `<div class="chip-vista scelta-priorita" role="radiogroup" aria-labelledby="titolo-priorita" data-gruppo="${esc(g.chiave)}">` +
     PRIORITA.map(([v, nome]) => `<button type="button" class="chip priorita-${v}" role="radio" data-valore="${v}" ` +
@@ -504,7 +506,7 @@ function htmlPriorita(g) {
 function htmlSchedaDownload(g) {
   const copertina = g.poster ? `<img src="${esc(g.poster)}" alt="" loading="lazy">` : htmlSenzaPoster(g.titolo, "");
   const barra = g.stato === "download" || g.stato === "importazione"
-    ? htmlPellicola(g.percentuale, { viva: true }) : "";
+    ? htmlPellicola(g.percentuale, { viva: g.stato === "importazione" || (g.velocita || 0) > 0 }) : "";
   const quante = g.tipo === "serie" && g.quante > 1 ? `<span class="conta-puntate">${g.quante}</span>` : "";
   return `<button type="button" class="scheda-download colore-${COLORE_STATO[g.stato] || "attesa"}" data-gruppo="${esc(g.chiave)}" data-stato="${esc(g.stato)}">` +
     `<span class="poster">${copertina}${quante}${htmlBadgePriorita(g)}</span>` +
@@ -512,15 +514,21 @@ function htmlSchedaDownload(g) {
     `<span class="stato-breve">${iconaAnimata(g.stato)}${esc(g.stato_testo)}</span>${barra}</button>`;
 }
 
-// In cima alla pagina Download: quello che sta scaricando adesso, con la velocità dal vivo
-function htmlOra(g) {
+// In cima alla pagina Download: quello che sta scaricando adesso e, a destra, la velocità di
+// tutti i download insieme. Cambiando download cambia solo la parte a sinistra: la linea continua.
+function htmlOraTitolo(g) {
   const copertina = g.poster ? `<img src="${esc(g.poster)}" alt="">` : htmlSenzaPoster(g.titolo, "");
   return `<div class="copertina">${copertina}</div><div>` +
     `<span class="stato-breve colore-attivo" style="color:var(--lampada)">${iconaAnimata("download")}In download</span>` +
     `<h2>${esc(g.titolo)}</h2>${htmlPellicola(g.percentuale, { viva: true, grande: true })}` +
     `<div class="cifre"><span><b class="num" data-ora="percentuale">${Math.round(g.percentuale || 0)}%</b></span>` +
-    `<span class="num" data-ora="rimanente">${g.rimanente ? `mancano ${esc(tempoRimanente(g.rimanente))}` : ""}</span></div></div>` +
-    `<div class="velocita" aria-hidden="true"><span class="velocita-nome">Velocità</span><div class="grafico-velocita"></div></div>`;
+    `<span class="num" data-ora="sua"></span><span class="num" data-ora="rimanente"></span></div></div>`;
+}
+
+function htmlOra(g) {
+  return `<div class="ora-titolo">${htmlOraTitolo(g)}</div>` +
+    `<div class="velocita"><span class="velocita-nome">Velocità totale <span class="quanti" data-ora="quanti"></span></span>` +
+    `<div class="grafico-velocita"></div></div>`;
 }
 
 function htmlVoceDownload(v) {
@@ -646,19 +654,27 @@ function avviaPaginaDownload() {
   let chiaveOra = "", linea = null, ultimaGriglia = "";
 
   function disegnaOra() {
-    const g = gruppi.find((x) => x.stato === "download");
+    const attivi = gruppi.filter((x) => x.stato === "download");
+    const g = attivi[0];
     ora.hidden = !g;
-    if (!g) { chiaveOra = ""; return; }
-    if (g.chiave !== chiaveOra) {
-      chiaveOra = g.chiave;
+    if (!g) { chiaveOra = ""; linea = null; return; }
+    if (!linea) {
       ora.innerHTML = htmlOra(g);
       linea = lineaDalVivo(ora.querySelector(".grafico-velocita"), { formato: (v) => `${dimensione(v)}/s` });
+      chiaveOra = g.chiave;
+    } else if (g.chiave !== chiaveOra) {
+      chiaveOra = g.chiave;
+      ora.querySelector(".ora-titolo").innerHTML = htmlOraTitolo(g);
     }
+    const totale = attivi.reduce((somma, x) => somma + (x.velocita || 0), 0);
     const p = ora.querySelector(".pellicola");
     p.style.setProperty("--p", `${g.percentuale || 0}%`);
+    muoviPellicola(p, (g.velocita || 0) > 0);
     ora.querySelector('[data-ora="percentuale"]').textContent = `${Math.round(g.percentuale || 0)}%`;
+    ora.querySelector('[data-ora="sua"]').textContent = attivi.length > 1 && g.velocita ? `questo ${dimensione(g.velocita)}/s` : "";
     ora.querySelector('[data-ora="rimanente"]').textContent = g.rimanente ? `mancano ${tempoRimanente(g.rimanente)}` : "";
-    linea.aggiungi(g.velocita || 0);
+    ora.querySelector('[data-ora="quanti"]').textContent = attivi.length > 1 ? `· ${attivi.length} download` : "";
+    linea.aggiungi(totale);
   }
 
   function disegnaRiassunto() {

@@ -1,7 +1,9 @@
 """Soulseek (con slskd): la musica direttamente dagli utenti della rete Soulseek.
 
 Per la musica è la prima fonte: c'è anche il singolo brano (si scarica solo quel file, non un
-album intero), ci sono album rari e versioni che sugli indexer mancano. Ogni file arriva da una
+album intero), ci sono album rari e versioni che sugli indexer mancano. Se il brano da solo non
+si trova (spesso il file ha un nome strano), si cerca la cartella del suo album e si scarica
+l'album intero: le cartelle degli album si trovano molto più facilmente dei singoli file. Ogni file arriva da una
 sola persona: si sceglie chi ha un posto libero, la coda corta e la connessione veloce. Se non
 manda niente si prova un altro utente, e alla fine gli indexer di Prowlarr (musica_download.py).
 
@@ -115,11 +117,22 @@ def scegli_brano(risposte: list[dict], artista: str, titolo: str,
     return utente, f
 
 
+def _ha_il_brano(audio: list[dict], brano: str) -> bool:
+    """Nella cartella c'è il file di quel brano, nella versione originale."""
+    voluto = normalizza(brano)
+    for f in audio:
+        nome = PurePosixPath(nome_file(f.get("filename", ""))).stem
+        if _contiene(normalizza(nome), voluto) and not _altra_versione(nome, brano):
+            return True
+    return False
+
+
 def scegli_album(risposte: list[dict], artista: str, titolo: str, brani: int = 0,
-                 esclusi: set[str] = frozenset()) -> tuple[str, list[dict]] | None:
+                 esclusi: set[str] = frozenset(), con_brano: str = "") -> tuple[str, list[dict]] | None:
     """(utente, file) dell'album: una cartella sola con il titolo dell'album nel percorso, l'artista
     nel percorso o nei nomi dei file, e (se Deezer lo sa) circa il numero giusto di brani.
-    Con i brani ci sono le copertine della stessa cartella, per Jellyfin e Navidrome."""
+    Con i brani ci sono le copertine della stessa cartella, per Jellyfin e Navidrome.
+    `con_brano`: si cerca un brano, e l'album va bene solo se dentro c'è proprio quello."""
     a, t = normalizza(artista), normalizza(titolo)
     if not a or not t:
         return None
@@ -143,6 +156,8 @@ def scegli_album(risposte: list[dict], artista: str, titolo: str, brani: int = 0
             if brani and not (brani * 0.8 <= len(audio) <= brani * 2 + 2):
                 continue  # un album a metà, o una cartella con dentro tutt'altro
             if not brani and len(audio) > 40:
+                continue
+            if con_brano and not _ha_il_brano(audio, con_brano):
                 continue
             voti = [qualita(f) for f in audio]
             formati = {_estensione(f["filename"]) for f in audio}

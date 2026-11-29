@@ -124,10 +124,10 @@ class DownloadFinto:
         self.torrent = kw
         return kw["id_download"]
 
-    async def da_soulseek(self, id_download, utente, file, dove, provati):
+    async def da_soulseek(self, id_download, utente, file, dove, provati, nota=""):
         if utente in self.rifiuta:
             raise ErroreServizio(f"L'utente {utente} di Soulseek non è più collegato.")
-        self.soulseek.append({"utente": utente, "file": file, "dove": dove, "provati": provati})
+        self.soulseek.append({"utente": utente, "file": file, "dove": dove, "provati": provati, "nota": nota})
 
     def cerca_in_sottofondo(self, id_download, coro):
         self.lavori.append(coro)
@@ -377,3 +377,45 @@ def test_annulla_ferma_slskd_e_cancella_i_file(tmp_path):
     cartella = asyncio.run(prova())
     assert not cartella.exists() and g.archivio.download(id_download) is None
     assert g.soulseek.tolti == [("u", ["M\\01.mp3"])]
+
+
+# --- un brano che da solo non si trova: l'album intero -------------------------------------
+
+class SoulseekPerTesto(SoulseekFinto):
+    """Risposte diverse per ogni ricerca (il brano, poi l'album)."""
+
+    def __init__(self, per_testo):
+        super().__init__()
+        self.per_testo = per_testo
+
+    async def cerca(self, testo):
+        self.ricerche.append(testo)
+        return self.per_testo.get(testo, [])
+
+
+def test_brano_non_trovato_da_solo_si_prende_l_album_che_lo_contiene():
+    album = risposta("u", f("Musica\\Marracash\\Status\\01 - Status.mp3"),
+                     f("Musica\\Marracash\\Status\\05 - Sabbie Mobili (feat. Tizio).mp3"),
+                     f("Musica\\Marracash\\Status\\cover.jpg", size=MB))
+    download = DownloadFinto()
+    slsk = SoulseekPerTesto({"Marracash Status": [album]})  # "Marracash Sabbie mobili" non dà niente
+    prowlarr = ProwlarrFinto(TORRENT)
+    esegui(ScaricaMusica(CONFIG, DeezerFinto(), prowlarr, download, slsk), download)
+    assert slsk.ricerche == ["Marracash Sabbie mobili", "Marracash Status"]
+    (partito,) = download.soulseek
+    assert partito["dove"] == "Marracash/Status" and len(partito["file"]) == 3  # due brani e la copertina
+    assert "tutto l'album" in partito["nota"] and prowlarr.ricerche == 0
+
+
+def test_l_album_senza_quel_brano_non_va_bene():
+    album = risposta("u", f("Marracash\\Status\\01 - Status.mp3"), f("Marracash\\Status\\02 - Altro.mp3"))
+    download = DownloadFinto()
+    slsk = SoulseekPerTesto({"Marracash Status": [album]})
+    esegui(ScaricaMusica(CONFIG, DeezerFinto(), ProwlarrFinto(TORRENT), download, slsk), download)
+    assert download.soulseek == [] and download.torrent is not None  # si passa agli indexer
+
+
+def test_scegli_album_con_brano_scarta_le_altre_versioni():
+    live = risposta("u", f("Marracash\\Status\\05 - Sabbie mobili (Live).mp3"), f("Marracash\\Status\\01 - Status.mp3"))
+    assert scegli_album([live], "Marracash", "Status", con_brano="Sabbie mobili") is None
+    assert scegli_album([live], "Marracash", "Status", con_brano="Sabbie mobili (Live)") is not None

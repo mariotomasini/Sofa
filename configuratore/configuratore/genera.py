@@ -63,6 +63,24 @@ SEGRETI_IMMICH = ("IMMICH_DB_PASSWORD",)
 CARTELLA_RICHIESTE = "richieste"
 
 
+def password_leggibile(lunghezza: int = 10) -> str:
+    """Facile da scrivere sul telefono: minuscole e numeri, senza 0/o, 1/l."""
+    lettere = "abcdefghijkmnpqrstuvwxyz23456789"
+    return "".join(secrets.choice(lettere) for _ in range(lunghezza))
+
+
+def assicura_password_sonos(imp: Impostazioni, file_env: Path) -> None:
+    """La password della cartella per Sonos si crea la prima volta e resta nel file .env."""
+    if imp.get("SONOS_PASSWORD"):
+        return
+    nuova = {"SONOS_PASSWORD": password_leggibile()}
+    from .menu import aggiorna_env
+
+    if file_env.exists():
+        aggiorna_env(file_env, nuova)
+    imp.valori.update(nuova)
+
+
 def assicura_account_soulseek(imp: Impostazioni, file_env: Path) -> None:
     """L'account Soulseek si inventa la prima volta (il server lo crea al primo accesso) e resta
     nel file .env: cambiarlo vorrebbe dire ricominciare da un account nuovo."""
@@ -100,6 +118,8 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         assicura_segreti_tgarr(imp, cartella_generato.parent / ".env", SEGRETI_IMMICH)
     if imp.soulseek:
         assicura_account_soulseek(imp, cartella_generato.parent / ".env")
+    if imp.sonos:
+        assicura_password_sonos(imp, cartella_generato.parent / ".env")
     valori = dict(imp.valori)
     # la chiave TMDB è facoltativa: senza, Cerca usa fonti gratuite
     for chiave in ("ADMIN_PASSWORD", "RADARR_API_KEY", "PROWLARR_API_KEY"):
@@ -127,6 +147,7 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         lidarr=imp.lidarr,
         navidrome=imp.navidrome,
         soulseek=imp.soulseek,
+        sonos=imp.sonos,
         immich=imp.immich,
         foto_porta=imp.get("FOTO_PORT", "2283") or "2283",
         foto_copia=normalizza_percorso(imp.foto_copia) if imp.foto_copia else "",

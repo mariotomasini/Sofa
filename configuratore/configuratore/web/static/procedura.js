@@ -86,6 +86,8 @@ function aggiornaDipendenze(ev) {
   $("blocco-ntfy").hidden = !$("usa-ntfy").checked;
   const tgarr = document.querySelector('[data-voce="WITH_TGARR"]');
   $("blocco-telegram").hidden = !tgarr || !tgarr.checked;
+  const sonos = document.querySelector('[data-voce="WITH_SONOS"]');
+  if ($("blocco-sonos")) $("blocco-sonos").hidden = !sonos || !sonos.checked;
   const anime = document.querySelector('[data-voce="WITH_ANIME"]');
   const sonarr = document.querySelector('[data-voce="WITH_SONARR"]');
   if (anime && sonarr && anime.checked && !sonarr.checked) {

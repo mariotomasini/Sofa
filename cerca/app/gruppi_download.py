@@ -19,8 +19,6 @@ DA_CERCA = {  # stati dei download di Cerca → stati della pagina
     "ricerca": "cerco", "in_corso": "download", "completato": "importazione", "importazione": "importazione",
     "importato": "pronto", "da_associare": "da_associare", "errore": "problema",
 }
-# stati in cui la priorità cambia qualcosa: sta scaricando, aspetta il suo turno o cerca una fonte
-DA_SCARICARE = {"download", "coda", "cerco", "non_uscito"}
 PRONTI_PER = 3 * 24 * 3600  # i download di Cerca già in Jellyfin restano in vista 3 giorni
 IN_CODA_QBIT = {"queuedDL", "pausedDL", "stoppedDL"}  # qBittorrent non l'ha ancora fatto partire
 
@@ -147,7 +145,8 @@ def raggruppa(coda: list[dict], attesa: list[dict], cerca: list[dict], lingua: s
         risultato.append({
             **g, "voci": voci, "stato": stato, "stato_testo": riassunto(voci, lingua),
             "priorita": livello, "peso_priorita": peso,
-            "priorita_modificabile": any(v["stato_pagina"] in DA_SCARICARE for v in voci),
+            # film, serie o musica: la priorità si sceglie finché c'è qualcosa non ancora pronto
+            "priorita_modificabile": any(v["stato_pagina"] != "pronto" for v in voci),
             "percentuale": round(avanzamento, 1),
             "velocita": sum(v.get("velocita") or 0 for v in attivi),
             "rimanente": max((v.get("rimanente") or 0 for v in attivi), default=0),
