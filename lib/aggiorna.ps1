@@ -102,7 +102,7 @@ function Aggiorna-Servizi {
     Genera-File
     Scarica-Mancanti
     if (Nel-Piano "cerca") {
-        Scrivi-Info "Preparo la nuova versione di Cerca"
+        Scrivi-Info "Preparo la nuova versione di Cerca (se cambiano i programmi dentro Cerca ci vogliono alcuni minuti)"
         Invoca-Compose build -q cerca | Out-Host
         if ($LASTEXITCODE -ne 0) {
             Scrivi-StatoAggiornamento "errore" "Non riesco a preparare la nuova versione di Cerca."
