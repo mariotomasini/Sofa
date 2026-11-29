@@ -108,6 +108,10 @@ def stampa_indirizzi(imp: Impostazioni) -> None:
     if imp.navidrome:
         print("  Nell'app della musica (Amperfy, Symfonium…) scrivi come server:")
         print(f"    {principale}/navidrome")
+    if imp.sonos:
+        host = imp.get("HOST_IP") or imp.get("NOME_HOST", "mediabox.local")
+        print("  Nell'app Sonos (Libreria musicale → Aggiungi cartella condivisa) scrivi:")
+        print(f"    //{host}/musica   utente {imp.get('SONOS_UTENTE', 'sonos')}   password {imp.get('SONOS_PASSWORD')}")
     if imp.immich:
         from .servizi.immich import indirizzo_telefono
 
@@ -124,6 +128,8 @@ def stampa_riepilogo(imp: Impostazioni, esito: Esito) -> None:
         attivi.append("Sonarr (serie" + (" e anime)" if imp.anime else ")"))
     if imp.lidarr:
         attivi.append("Lidarr (musica)")
+    if imp.sonos:
+        attivi.append("Sonos (la musica condivisa in rete, in sola lettura)")
     if imp.soulseek:
         attivi.append(f"Soulseek (slskd: prima fonte della musica, utente {imp.get('SOULSEEK_UTENTE')})")
     if imp.navidrome:

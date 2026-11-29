@@ -338,6 +338,31 @@ services:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4533/ping"]
       start_period: 120s
 {%- endif %}
+{%- if sonos %}
+
+  # Sonos: la cartella della musica condivisa in rete (SMB), in sola lettura. Nell'app Sonos:
+  # Impostazioni → Libreria musicale → Aggiungi cartella condivisa → //<IP del PC>/musica,
+  # utente {{ SONOS_UTENTE | default('sonos') }} e la password di SONOS_PASSWORD (la mostra anche la pagina delle impostazioni).
+  samba:
+    image: "{{ IMG_SAMBA }}"
+    restart: unless-stopped
+    environment:
+      TZ: "{{ TZ }}"
+      NAME: musica
+      USER: "{{ SONOS_UTENTE | default('sonos') }}"
+      PASS: "{{ SONOS_PASSWORD }}"
+      UID: "{{ PUID }}"
+      GID: "{{ PGID }}"
+      RW: "false"
+    ports:
+      # Sonos cerca le cartelle condivise solo sulla porta standard
+      - "445:445"
+    volumes:
+      - {{ cartella_media("/media/musica", "/shared", True) }}
+    cpu_shares: *sottofondo
+    # il controllo di salute è già nell'immagine (smbclient): se non risponde, il custode la riavvia
+    labels: *custodito
+{%- endif %}
 {%- if immich %}
 
   # Foto: i telefoni di casa caricano da soli foto e video (app Immich), i volti si

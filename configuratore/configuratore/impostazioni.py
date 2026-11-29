@@ -141,6 +141,11 @@ class Impostazioni:
         return _si(self.get("WITH_SOULSEEK", "si"))
 
     @property
+    def sonos(self) -> bool:
+        """La musica condivisa in rete per Sonos. Non su Windows: lì la porta 445 è del sistema."""
+        return _si(self.get("WITH_SONOS", "no")) and not self.windows
+
+    @property
     def navidrome(self) -> bool:
         """Navidrome: la musica nelle app Subsonic (Amperfy, Symfonium…). Leggero, acceso di base."""
         return _si(self.get("WITH_NAVIDROME", "si"))
