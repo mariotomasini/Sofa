@@ -1,12 +1,13 @@
 """La priorità dei download: urgentissimo, urgente, medio (per tutti, se non lo cambi) e basso.
 
 Si dà a una scheda della pagina Download: un film, o una serie intera (anche le puntate che
-arriveranno dopo). qBittorrent scarica fino a 8 torrent insieme (la coda la imposta il
-configuratore, senza contare quelli lenti), e tra questi la priorità è la banda:
+arriveranno dopo). qBittorrent scarica 8 torrent insieme, o di più se vanno piano (coda_adattiva.py;
+quelli lenti non contano), e tra questi la priorità è la banda:
 
 - chi ha la priorità più alta tra quelli che stanno scaricando va a tutta velocità;
-- tutti gli altri scendono al minimo (LENTO), senza fermarsi: restano collegati alle fonti
-  e ripartono a tutta velocità appena il più urgente finisce.
+- tutti gli altri si dividono la banda che il più urgente lascia libera (se ha poche fonti
+  e va piano, la linea non resta vuota), mai sotto il minimo (LENTO): non si fermano,
+  restano collegati alle fonti e ripartono a tutta velocità appena il più urgente finisce.
 
 Vale per i torrent (di Cerca e di Radarr/Sonarr) e per i download diretti (Internet Archive,
 siti degli anime). Nelle code dei siti degli anime (pochi alla volta) passa avanti il più
@@ -44,6 +45,9 @@ CHIAVE = "download_priorita"
 # torrent con l'avvio forzato messo dalle versioni vecchie: lo si toglie, così rispettano la coda
 CHIAVE_FORZATI = "download_forzati"
 LENTO = 100 * 1024  # byte al secondo: abbastanza per non perdere le fonti, poco per non rubare banda
+QUOTA_CIMA = 0.15  # della banda lasciata libera per i più urgenti, perché possano accelerare
+ARROTONDA = 64 * 1024  # i limiti a multipli di 64 KiB: cambiano meno spesso
+CHIAVE_LIMITI = "download_limiti_nostri"  # hash → limite messo da qui (per non toccare quelli a mano)
 STATI_ATTIVI_QBIT = {"downloading", "forcedDL"}  # sta davvero scaricando (non fermo, non senza fonti)
 DIMENTICA_DOPO = 3 * 24 * 3600  # una scheda che non si vede da 3 giorni: la sua priorità non serve più
 OGNI = 60  # secondi tra un aggiornamento delle schede di Radarr/Sonarr e l'altro
@@ -55,10 +59,26 @@ def valore(livello: str | None) -> int:
     return VALORE.get(livello or PREDEFINITO, VALORE[PREDEFINITO])
 
 
+def limite_lenti(banda: int, velocita_cima: int, quanti: int) -> int:
+    """Il limite di ciascun download meno urgente: si prendono la banda che l'urgente lascia
+    libera (tenendogli QUOTA_CIMA di margine per crescere), divisa tra loro; mai sotto LENTO.
+
+    Senza la banda (0) è LENTO, come prima. Con un urgente che va piano perché ha poche fonti,
+    gli altri non restano a 100 KB/s mentre la linea è quasi vuota."""
+    if banda <= 0 or quanti <= 0:
+        return LENTO
+    libera = banda * (1 - QUOTA_CIMA) - velocita_cima
+    per_uno = int(libera / quanti) // ARROTONDA * ARROTONDA
+    return max(LENTO, per_uno)
+
+
 def limiti_voluti(torrent: list[dict], livello_hash: Callable[[dict], int],
-                  http_attivi: dict[int, int], altri: list[int] = ()) -> tuple[dict[str, int], set[int]]:
+                  http_attivi: dict[int, int], altri: list[int] = (), banda: int = 0,
+                  velocita_fuori: dict[int, int] | None = None) -> tuple[dict[str, int], set[int]]:
     """(hash → limite voluto, download diretti da rallentare). Limite 0 = tutta velocità.
     `altri`: i livelli dei download che contano ma non si rallentano da qui (Soulseek, YouTube).
+    `banda`: la banda della linea in byte/s (0 = sconosciuta: i meno urgenti vanno a LENTO).
+    `velocita_fuori`: livello → velocità dei download che non sono torrent (diretti, musica).
 
     Conta solo chi sta davvero scaricando: un torrent urgente senza fonti non deve rallentare
     tutti gli altri per niente."""
@@ -68,24 +88,41 @@ def limiti_voluti(torrent: list[dict], livello_hash: Callable[[dict], int],
     if not livelli:
         return {}, set()
     cima = max(livelli)
-    voluti = {h: (LENTO if v < cima else 0) for h, v in attivi.items()}
+    lenti = [h for h, v in attivi.items() if v < cima]
+    velocita_cima = sum(int(t.get("dlspeed") or 0) for t in torrent
+                        if attivi.get(t["hash"].lower(), -1) == cima)
+    velocita_cima += (velocita_fuori or {}).get(cima, 0)
+    limite = limite_lenti(banda, velocita_cima, len(lenti))
+    voluti = {h: (limite if v < cima else 0) for h, v in attivi.items()}
     lenti_http = {i for i, v in http_attivi.items() if v < cima}
     return voluti, lenti_http
 
 
-def da_cambiare(torrent: list[dict], voluti: dict[str, int]) -> dict[int, list[str]]:
-    """{limite: [hash]} solo per i torrent che vanno cambiati. Un limite messo a mano resta."""
-    attuali = {t["hash"].lower(): int(t.get("dl_limit") or 0) for t in torrent}
+def _nostro(h: str, ora: int, nostri: dict[str, int]) -> bool:
+    """Il limite che ha adesso il torrent l'abbiamo messo noi (LENTO: le versioni vecchie)?"""
+    return ora > 0 and (ora == LENTO or abs(nostri.get(h, -1) - ora) <= ARROTONDA // 2)
+
+
+def da_cambiare(torrent: list[dict], voluti: dict[str, int],
+                nostri: dict[str, int] | None = None) -> dict[int, list[str]]:
+    """{limite: [hash]} solo per i torrent che vanno cambiati. Un limite messo a mano resta.
+    `nostri`: hash → limite messo da qui (per riconoscerlo). Un limite già vicino a quello
+    voluto (entro il 25%) non si riscrive: niente richieste a qBittorrent a ogni giro."""
+    nostri = nostri or {}
+    attuali = {t["hash"].lower(): max(int(t.get("dl_limit") or 0), 0) for t in torrent}  # -1 = nessuno
     cambi: dict[int, list[str]] = {}
     for h, limite in voluti.items():
-        ora = max(attuali.get(h, 0), 0)  # -1 e 0 vogliono dire "nessun limite"
-        if limite == LENTO and ora != LENTO:
-            cambi.setdefault(LENTO, []).append(h)
-        elif limite == 0 and ora == LENTO:
-            cambi.setdefault(0, []).append(h)
+        ora = attuali.get(h, 0)
+        if ora and not _nostro(h, ora, nostri):
+            continue  # messo a mano
+        if limite == 0:
+            if ora:
+                cambi.setdefault(0, []).append(h)
+        elif not ora or abs(ora - limite) > limite * 0.25:
+            cambi.setdefault(limite, []).append(h)
     # chi non sta più scaricando (finito, fermo) ma ha ancora il nostro limite: lo si toglie
     for h, ora in attuali.items():
-        if h not in voluti and ora == LENTO:
+        if h not in voluti and _nostro(h, ora, nostri):
             cambi.setdefault(0, []).append(h)
     return cambi
 
@@ -101,6 +138,8 @@ class PrioritaDownload:
         self._gruppi_auto: dict[str, str] = {}  # hash di Radarr/Sonarr → scheda
         self._lenti_http: set[int] = set()
         self._forzati: set[str] | None = None
+        self._nostri: dict[str, int] | None = None  # hash → limite messo da qui
+        self.banda: Callable[[], int] | None = None  # la banda della linea (CodaAdattiva, da main.py)
 
     # --- lettura e scrittura -------------------------------------------------------------
     def _tutti(self) -> dict[str, dict]:
@@ -201,19 +240,55 @@ class PrioritaDownload:
         self._forzati = set()
         self.archivio.stato_scrivi(CHIAVE_FORZATI, "[]")
 
+    def _limiti_nostri(self) -> dict[str, int]:
+        if self._nostri is None:
+            try:
+                dati = json.loads(self.archivio.stato_leggi(CHIAVE_LIMITI) or "{}")
+                self._nostri = {str(h): int(v) for h, v in dati.items()}
+            except (ValueError, TypeError, AttributeError):
+                self._nostri = {}
+        return self._nostri
+
+    def _velocita_fuori(self, livelli_http: dict[int, int]) -> dict[int, int]:
+        """livello → velocità dei download diretti e della musica (non torrent) che scaricano adesso."""
+        velocita: dict[int, int] = {}
+        voci = [v for i in livelli_http if (v := self.archivio.download(i))]
+        voci += [v for v in self.archivio.download_per_stato("in_corso") if v.get("tipo") in ("soulseek", "audio_web")]
+        for v in voci:
+            livello = self.livello_download(v)
+            velocita[livello] = velocita.get(livello, 0) + int(v.get("velocita") or 0)
+        return velocita
+
     async def applica(self, torrent: list[dict], http_attivi: set[int]) -> None:
         """Mette i limiti di velocità giusti (chiamata a ogni giro del controllo dei download)."""
-        if not self._tutti() and not self._lenti_http and not self._nostri_forzati() and not any(
+        nostri = self._limiti_nostri()
+        if not self._tutti() and not self._lenti_http and not self._nostri_forzati() and not nostri and not any(
                 int(t.get("dl_limit") or 0) == LENTO for t in torrent):
             return  # tutti "medio" e nessun nostro limite in giro: niente da fare
         livelli_http = {}
         for i in http_attivi:
             if voce := self.archivio.download(i):
                 livelli_http[i] = self.livello_download(voce)
-        voluti, self._lenti_http = limiti_voluti(torrent, self.livello_torrent, livelli_http, self._altri_attivi())
-        for limite, hash_torrent in da_cambiare(torrent, voluti).items():
-            with contextlib.suppress(ErroreServizio):
+        banda = self.banda() if self.banda else 0
+        voluti, self._lenti_http = limiti_voluti(
+            torrent, self.livello_torrent, livelli_http, self._altri_attivi(),
+            banda=banda, velocita_fuori=self._velocita_fuori(livelli_http) if banda else None)
+        prima = dict(nostri)
+        for limite, hash_torrent in da_cambiare(torrent, voluti, nostri).items():
+            try:
                 await self.qbit.limita_download(hash_torrent, limite)
+            except ErroreServizio:
+                continue
+            for h in hash_torrent:
+                if limite:
+                    nostri[h] = limite
+                else:
+                    nostri.pop(h, None)
+        presenti = {t["hash"].lower() for t in torrent}
+        for h in [h for h in nostri if h not in presenti]:  # torrent tolti da qBittorrent
+            del nostri[h]
+        if nostri != prima:
+            self.archivio.stato_scrivi(CHIAVE_LIMITI, json.dumps(nostri))
         await self._togli_forzati(torrent)
 
     async def aggiorna_schede(self) -> None:

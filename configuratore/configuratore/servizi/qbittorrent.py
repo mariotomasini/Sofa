@@ -65,7 +65,8 @@ def preferenze(imp: Impostazioni) -> dict:
         # Il seeding si ferma subito: nessun limite di tempo che lo riattivi
         "max_seeding_time_enabled": False,
         "max_inactive_seeding_time_enabled": False,
-        # Coda: al massimo 8 download insieme, così la banda non si divide su decine
+        # Coda: 8 download insieme (Cerca ne apre fino a 24 se vanno piano, vedi
+        # cerca/app/coda_adattiva.py), così la banda non si divide su decine
         # di torrent. Quelli lenti o senza fonti non contano e non tengono il posto
         # (prima le puntate restavano in attesa dietro torrent fermi). Gli
         # "urgentissimi" Cerca li mette in cima alla coda, senza superare il massimo.

@@ -13,6 +13,7 @@ from app.priorita_download import (
     PrioritaDownload,
     TurnoConPriorita,
     da_cambiare,
+    limite_lenti,
     limiti_voluti,
     valore,
 )
@@ -20,8 +21,9 @@ from app.priorita_download import (
 URGENTISSIMO, URGENTE, MEDIO, BASSO = valore("urgentissimo"), valore("urgente"), valore("medio"), valore("basso")
 
 
-def t(h, stato="downloading", limite=0, progresso=0.5):
-    return {"hash": h * 40, "state": stato, "dl_limit": limite, "progress": progresso, "tags": ""}
+def t(h, stato="downloading", limite=0, progresso=0.5, velocita=0):
+    return {"hash": h * 40, "state": stato, "dl_limit": limite, "progress": progresso, "tags": "",
+            "dlspeed": velocita}
 
 
 def test_valore_e_predefinito():
@@ -59,6 +61,35 @@ def test_cambi_solo_dove_servono_e_mai_i_limiti_a_mano():
                t("e", stato="pausedDL", limite=LENTO)]
     voluti = {"a" * 40: 0, "b" * 40: LENTO, "c" * 40: 0, "d" * 40: 0}
     assert da_cambiare(torrent, voluti) == {0: ["a" * 40, "e" * 40], LENTO: ["b" * 40]}
+
+
+MB = 1024**2
+
+
+def test_urgente_lento_lascia_la_banda_agli_altri():
+    """Come nella foto: l'urgente ha poche fonti (200 KB/s), la linea fa 5 MB/s:
+    gli altri non restano a 100 KB/s ma si dividono la banda libera."""
+    torrent = [t("a", velocita=200 * 1024), t("b"), t("c"), t("d"), t("e")]
+    livelli = {"a" * 40: URGENTE}
+    voluti, _ = limiti_voluti(torrent, lambda x: livelli.get(x["hash"], BASSO), {}, banda=5 * MB)
+    assert voluti["a" * 40] == 0
+    assert voluti["b" * 40] == limite_lenti(5 * MB, 200 * 1024, 4) > 900 * 1024
+
+
+def test_urgente_che_riempie_la_linea_lascia_gli_altri_al_minimo():
+    torrent = [t("a", velocita=int(4.5 * MB)), t("b")]
+    voluti, _ = limiti_voluti(torrent, lambda x: URGENTE if x["hash"][0] == "a" else MEDIO, {}, banda=5 * MB)
+    assert voluti["b" * 40] == LENTO
+    assert limite_lenti(0, 0, 3) == LENTO  # banda sconosciuta: come prima
+
+
+def test_i_nostri_limiti_variabili_si_riconoscono_e_non_si_riscrivono_per_poco():
+    nostri = {"a" * 40: 900 * 1024}
+    torrent = [t("a", limite=900 * 1024), t("b", limite=700 * 1024), t("c", limite=900 * 1024)]
+    # a: vicino al voluto, resta; b: limite a mano, resta; c: nostro ma finito → tolto
+    voluti = {"a" * 40: 1000 * 1024, "b" * 40: 0}
+    assert da_cambiare(torrent, voluti, {**nostri, "c" * 40: 900 * 1024}) == {0: ["c" * 40]}
+    assert da_cambiare(torrent, {"a" * 40: 2 * MB}, nostri) == {2 * MB: ["a" * 40]}
 
 
 def test_coda_di_qbittorrent_prima_i_piu_urgenti():
@@ -235,3 +266,20 @@ def test_un_film_che_aspetta_radarr_puo_diventare_urgentissimo():
     assert raggruppa([], attesa, [])[0]["priorita_modificabile"]
     problema = [{"id": 1, "titolo": "Rotto", "tmdb_id": 5, "anno": "", "stato": "errore"}]
     assert raggruppa([], [], problema)[0]["priorita_modificabile"]
+
+
+def test_applica_con_la_banda_ricorda_i_limiti_messi():
+    archivio, qbit = ArchivioFinto(), QbitFinto()
+    p = PrioritaDownload(archivio, qbit)
+    p.banda = lambda: 5 * MB
+    p.imposta("film:7", "urgente")
+    p.ricorda_coda([{"hash": "a" * 40, "gruppo": "film:7"}])
+    asyncio.run(p.applica([t("a", velocita=200 * 1024), t("b")], set()))
+    (hash_b, limite), = qbit.limiti
+    assert hash_b == ["b" * 40] and limite > LENTO
+    assert json.loads(archivio.dati["download_limiti_nostri"]) == {"b" * 40: limite}
+    # l'urgente è finito: il nostro limite si toglie (dopo un riavvio, lo si riconosce dall'archivio)
+    qbit.limiti.clear()
+    p2 = PrioritaDownload(archivio, qbit)
+    asyncio.run(p2.applica([t("a", progresso=1, stato="uploading"), t("b", limite=limite)], set()))
+    assert qbit.limiti == [(["b" * 40], 0)]

@@ -46,6 +46,7 @@ from .automatici import Automatici
 from .avvisami import Avvisami
 from .avvisi_italiano import AvvisiItaliano
 from .catalogo_libero import CatalogoLibero
+from .coda_adattiva import CodaAdattiva
 from .config import Config
 from .db import Archivio
 from .deezer import Deezer
@@ -126,6 +127,10 @@ class Servizi:
         self.automatici.avvisi = self.avvisi_italiano
         self.priorita = PrioritaDownload(self.archivio, self.qbit, self.automatici)
         self.download.priorita = self.priorita
+        # più torrent insieme quando vanno piano, fino all'obiettivo di velocità
+        self.coda_adattiva = CodaAdattiva(self.archivio, self.qbit, config.velocita_obiettivo)
+        self.download.coda_adattiva = self.coda_adattiva
+        self.priorita.banda = self.coda_adattiva.banda
         self.ordine = OrdineDownload(self.archivio, self.qbit, self.priorita)
         self.puntate_italiane = PuntateItaliane(config, self.archivio, self.serie, self.prowlarr, self.download)
         # le fonti dirette degli anime: link HTTP, preferiti ai torrent

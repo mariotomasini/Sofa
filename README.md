@@ -271,19 +271,19 @@ Per proteggerti da torrent falsi, qBittorrent **non scarica mai programmi** (`.e
 
 Nella pagina **Download** tocca una copertina: in alto scegli la priorità di quel film, di quella musica o di tutta la serie (anche le puntate che arriveranno dopo). Si sceglie finché c'è qualcosa non ancora pronto, anche se il film aspetta ancora una fonte o ha avuto un problema.
 
-- **Urgentissimo**: scavalca tutto, torrent e altre fonti. Il torrent va in cima alla coda di qBittorrent e parte appena si libera un posto (i download insieme restano al massimo 8); un download diretto non aspetta il suo turno sul sito; la musica da Soulseek, YouTube o SoundCloud fa rallentare anche torrent e download diretti. Tutto il resto scende al minimo finché non finisce. Se il film o la serie aspetta ancora che Radarr o Sonarr trovino una fonte, la ricerca parte subito, senza aspettare la notte;
+- **Urgentissimo**: scavalca tutto, torrent e altre fonti. Il torrent va in cima alla coda di qBittorrent e parte appena si libera un posto (senza superare il numero di download insieme); un download diretto non aspetta il suo turno sul sito; la musica da Soulseek, YouTube o SoundCloud fa rallentare anche torrent e download diretti. Tutto il resto scende al minimo finché non finisce. Se il film o la serie aspetta ancora che Radarr o Sonarr trovino una fonte, la ricerca parte subito, senza aspettare la notte;
 - **Urgente**: passa davanti ai medi e ai bassi;
 - **Medio**: com'è sempre stato, tutti insieme. È la priorità di partenza di ogni download;
 - **Basso**: va al minimo finché c'è qualcosa di più importante da scaricare.
 
-Quelli rallentati non si fermano: restano collegati alle fonti e ripartono a tutta velocità appena il più urgente finisce. Un download urgente che per ora nessuno condivide non rallenta gli altri. Vale per i torrent (anche quelli di Radarr e Sonarr) e per i download diretti; nelle code dei siti degli anime passa avanti il più urgente. Sulle copertine un'etichetta mostra le priorità diverse da *Medio*.
+Quelli rallentati non si fermano: restano collegati alle fonti e ripartono a tutta velocità appena il più urgente finisce. Un download urgente che per ora nessuno condivide non rallenta gli altri, e se l'urgente va piano (poche fonti) gli altri si dividono la banda che lascia libera invece di restare al minimo: la linea non resta mezza vuota. Vale per i torrent (anche quelli di Radarr e Sonarr) e per i download diretti; nelle code dei siti degli anime passa avanti il più urgente. Sulle copertine un'etichetta mostra le priorità diverse da *Medio*.
 
 ### Upload ridotto al minimo
 
 qBittorrent è impostato in modo fisso così:
 
 - upload limitato a **100 KiB/s**;
-- al massimo **8 download insieme**: gli altri aspettano in coda. I torrent lenti o senza fonti non tengono il posto, e gli *Urgentissimi* sono i primi della coda;
+- **8 download insieme**, gli altri aspettano in coda. I torrent lenti o senza fonti non tengono il posto, e gli *Urgentissimi* sono i primi della coda. Se per 5 minuti la velocità totale resta sotto i **4 MB/s** (`DOWNLOAD_VELOCITA_OBIETTIVO` nel file `.env`) e ci sono torrent in coda, Cerca ne fa partire 2 in più alla volta, fino a 24; se i posti in più non alzano la velocità (la linea è già piena) torna indietro e non riprova per mezz'ora, e quando va ben oltre l'obiettivo torna piano piano a 8;
 - rapporto massimo **0**: appena finito il download, il torrent si **ferma**;
 - **UPnP e NAT-PMP spenti**: nessuna porta viene aperta sul router.
 

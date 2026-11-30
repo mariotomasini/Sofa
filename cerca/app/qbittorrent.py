@@ -6,6 +6,8 @@ impostato il configuratore); se servisse, Cerca accede con la password.
 
 from __future__ import annotations
 
+import json
+
 import httpx
 
 from .config import Config
@@ -133,6 +135,17 @@ class QBittorrent:
             return
         await self._richiesta("POST", "torrents/setForceStart",
                               data={"hashes": "|".join(hash_torrent), "value": "true" if forza else "false"})
+
+    async def preferenze(self) -> dict:
+        r = await self._richiesta("GET", "app/preferences")
+        if not r.is_success:
+            raise ErroreServizio("qBittorrent non dà le sue impostazioni.", "Riprova.")
+        return r.json()
+
+    async def imposta_preferenze(self, valori: dict) -> None:
+        r = await self._richiesta("POST", "app/setPreferences", data={"json": json.dumps(valori)})
+        if not r.is_success:
+            raise ErroreServizio("qBittorrent non accetta le impostazioni.", "Riprova.")
 
     async def aggiungi_etichetta(self, hash_torrent: str, etichetta: str) -> None:
         await self._richiesta("POST", "torrents/addTags", data={"hashes": hash_torrent, "tags": etichetta})
