@@ -70,6 +70,10 @@ class Config:
     # StreamingCommunity (film e serie): spento finché non scrivi l'indirizzo, che cambia spesso
     streamingcommunity_url: str = field(default_factory=lambda: _env("STREAMINGCOMMUNITY_URL").rstrip("/"))
     # un valore scritto male nel .env non deve impedire a Cerca di partire
+    # velocità che i download dovrebbero raggiungere insieme (MB/s): sotto, con torrent in coda,
+    # qBittorrent ne scarica di più alla volta (coda_adattiva.py)
+    velocita_obiettivo: float = field(default_factory=lambda: _decimale(
+        _env("DOWNLOAD_VELOCITA_OBIETTIVO", "4"), 4.0) * 1024**2 or 4.0 * 1024**2)
     soglia_disco: float = field(default_factory=lambda: _decimale(_env("SOGLIA_DISCO_LIBERO", "10"), 10.0))
     utente: str = field(default_factory=lambda: _env("ADMIN_USER", "admin"))
     password: str = field(default_factory=lambda: _env("ADMIN_PASSWORD"))

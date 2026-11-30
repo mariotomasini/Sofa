@@ -182,6 +182,7 @@ class GestoreDownload:
         # nelle code dei siti (pochi alla volta) entra prima il più urgente
         self._turni = {fonte: TurnoConPriorita(n) for fonte, n in CONTEMPORANEI.items()}
         self.priorita = None  # PrioritaDownload: la imposta main.py
+        self.coda_adattiva = None  # CodaAdattiva: la imposta main.py
         self._http_attivi: set[int] = set()  # download diretti che stanno scaricando adesso
         self.soulseek = None  # Soulseek (slskd): lo imposta main.py
         # un utente di Soulseek non ha mandato i file: la funzione che cerca un'altra fonte (main.py)
@@ -948,6 +949,8 @@ class GestoreDownload:
                 torrent = await self.qbit.tutti()
                 await self._adotta_torrent_esterni(torrent)
                 await self._controlla_torrent(torrent)
+                if self.coda_adattiva is not None:
+                    await self.coda_adattiva.adatta(torrent)
                 if self.priorita is not None:
                     await self.priorita.applica(torrent, self.http_attivi())
             except ErroreServizio as exc:
