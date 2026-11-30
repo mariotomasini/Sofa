@@ -465,6 +465,8 @@ Se il PC ha meno di 6 GB di memoria, l'installer spegne da solo i programmi più
 ### Fonti di download automatiche
 
 - **Scarica (un clic)**: nella scheda del film Radarr sceglie da solo la versione migliore, prima quella con audio italiano (ITA/MULTI), la scarica e la mette in Jellyfin. Se più avanti esce in italiano, la sostituisce.
+- **Anche mentre scarica in un'altra lingua**: se Radarr sta scaricando un film in inglese (o in un'altra lingua che non è la preferita), ogni 2 ore Cerca gli chiede di ricercare la versione nella tua lingua. Se la trova, appena quella comincia davvero a scaricare il download nell'altra lingua si annulla (se è già al 90% lo lascia finire). I *MULTi* senza lingue scritte non si toccano.
+- **Download fermi**: un torrent che non scarica niente da 6 ore viene tolto e Radarr o Sonarr ne scelgono un altro. Per le versioni nella tua lingua, che hanno quasi sempre poche fonti, si aspetta 24 ore.
 - **Indexer pubblici**: con `PROWLARR_PUBLICI=si` (predefinito) mediabox prova tutti gli indexer pubblici senza account che Prowlarr conosce e tiene quelli che funzionano; quelli in italiano sono usati per primi. Altri indexer (anche con account) si scrivono in `PROWLARR_INDEXER`, quelli Torznab in `INDEXER_TORZNAB`.
 - **Telegram (tgarr)**: con `WITH_TGARR=si` mediabox installa [tgarr](https://tgarr.me) e lo collega a Prowlarr, Radarr e Sonarr. Apri `http://mediabox.local:8765`, entra con la password di amministrazione e collega il tuo account Telegram (QR o numero + codice; `TG_API_ID`, `TG_API_HASH` e `TG_PHONE` nel file `.env` sono facoltativi). Per i **gruppi privati** basta iscrivere quell'account ai gruppi: tgarr li indicizza da solo. Meglio un account Telegram dedicato.
 

@@ -16,6 +16,7 @@ import re
 import time
 
 from .config import Config
+from .lingue_release import lingue_audio, multi_ignoto
 from .ordine_download import posizioni
 from .radarr import Radarr
 from .serie import Serie
@@ -33,6 +34,14 @@ OGNI_CONTROLLO_TRACCE = 1800
 # Un torrent che non scarica niente da tante ore di solito non finirà mai (nessuna fonte):
 # si toglie, va nella lista nera e Radarr/Sonarr cercano subito un'altra versione.
 ORE_FERMO = 6
+# Le versioni nella lingua preferita hanno quasi sempre poche fonti, che vanno e vengono:
+# si aspetta di più prima di buttarle (dopo, Radarr ripiega spesso su un'altra lingua).
+ORE_FERMO_PREFERITA = 24
+# I film che Radarr scarica in un'altra lingua: ogni tanto gli si chiede di ricercarli,
+# perché nel frattempo può essere comparsa (o tornata raggiungibile) la versione preferita.
+OGNI_RICERCA_FILM = 2 * 3600
+MAX_FILM_PER_GIRO = 5
+QUASI_FINITO = 0.9  # da qui il download nell'altra lingua si lascia finire
 STATI_FERMI = {"stalledDL", "metaDL", "forcedMetaDL"}
 ORA_RICERCA = 4  # di notte, quando nessuno guarda
 CACHE_ATTESA = 600
@@ -43,8 +52,9 @@ PRIMA_ATTESA = 30
 
 
 def fermi(prima: dict[str, tuple[int, float]], torrent: list[dict], adesso: float,
-          ore: float = ORE_FERMO) -> tuple[dict[str, tuple[int, float]], set[str]]:
-    """(da quando ogni torrent è fermo, quelli fermi da almeno `ore`).
+          ore: float = ORE_FERMO, ore_di=None) -> tuple[dict[str, tuple[int, float]], set[str]]:
+    """(da quando ogni torrent è fermo, quelli fermi da almeno `ore`; `ore_di(torrent)` le
+    sceglie torrent per torrent, se c'è).
 
     Fermo = qBittorrent lo dà senza scambio di dati e i byte scaricati non sono cambiati
     dall'ultimo controllo. Appena riparte, il conto ricomincia."""
@@ -56,7 +66,41 @@ def fermi(prima: dict[str, tuple[int, float]], torrent: list[dict], adesso: floa
         scaricati = int(t.get("completed") or 0)
         precedente = prima.get(h)
         ora[h] = (scaricati, precedente[1] if precedente and precedente[0] == scaricati else adesso)
-    return ora, {h for h, (_, dal) in ora.items() if adesso - dal >= ore * 3600}
+    limite = {(t.get("hash") or "").lower(): (ore_di(t) if ore_di else ore) for t in torrent}
+    return ora, {h for h, (_, dal) in ora.items() if adesso - dal >= limite.get(h, ore) * 3600}
+
+
+def nella_preferita(nome: str, preferita: str) -> bool:
+    """La release ha (o può avere, se è un MULTi senza lingue scritte) l'audio nella lingua preferita."""
+    return preferita in lingue_audio(nome) or multi_ignoto(nome)
+
+
+def scelte_film(coda: list[dict], lingua, preferita: str, ultima: dict[int, float], adesso: float,
+                ogni: float = OGNI_RICERCA_FILM, massimo: int = MAX_FILM_PER_GIRO) -> tuple[list[int], list[dict]]:
+    """(film da far ricercare a Radarr, download da annullare) per i film in un'altra lingua.
+
+    - c'è già un download nella lingua preferita che scarica davvero: gli altri dello stesso
+      film si annullano (tranne quelli quasi finiti);
+    - c'è solo un'altra lingua: il film si fa ricercare, al massimo ogni `ogni` secondi.
+    I MULTi senza lingue scritte possono avere la lingua preferita: non si toccano."""
+    per_film: dict[int, list[dict]] = {}
+    for r in coda:
+        if r.get("movieId"):
+            per_film.setdefault(r["movieId"], []).append(r)
+    cercare, annullare = [], []
+    for id_film, voci in per_film.items():
+        buone = [r for r in voci if lingua(r) == preferita or multi_ignoto(r.get("title") or "")]
+        altre = [r for r in voci if r not in buone and percentuale(r.get("size", 0), r.get("sizeleft", 0)) < QUASI_FINITO * 100]
+        if not altre:
+            continue
+        if buone:
+            # si annulla l'altra lingua solo quando la versione buona riceve davvero dati:
+            # se resta ferma (poche fonti), intanto l'altra continua
+            if any(int(r.get("sizeleft") or 0) < int(r.get("size") or 0) for r in buone):
+                annullare.extend(altre)
+        elif (id_film not in ultima or adesso - ultima[id_film] >= ogni) and len(cercare) < massimo:
+            cercare.append(id_film)
+    return cercare, annullare
 
 
 def tracce_audio(media: dict | None) -> list[str]:
@@ -202,6 +246,7 @@ class Automatici:
         self._velocita_qbit: dict[str, int] = {}
         self._posti_qbit: dict[str, int] = {}
         self._fermi: dict[str, tuple[int, float]] = {}
+        self._ricerche_film: dict[int, float] = {}  # film → ultima ricerca chiesta a Radarr
         self.radarr = radarr
         self.serie = serie
         self._attesa: tuple[float, list[dict]] | None = None
@@ -514,7 +559,9 @@ class Automatici:
             torrent = await self.qbit.tutti()
         except Exception:  # noqa: BLE001
             return []
-        self._fermi, bloccati = fermi(self._fermi, torrent, time.time())
+        codice = self.config.lingue_audio[0] if self.config.lingue_audio else "it"
+        self._fermi, bloccati = fermi(self._fermi, torrent, time.time(), ore_di=lambda t: (
+            ORE_FERMO_PREFERITA if nella_preferita(t.get("name") or "", codice) else ORE_FERMO))
         if not bloccati:
             return []
         cambiati = []
@@ -535,12 +582,35 @@ class Automatici:
             log.info("Download fermi da %s ore, cerco un'altra versione: %s", ORE_FERMO, ", ".join(cambiati))
         return cambiati
 
+    async def film_in_altra_lingua(self) -> tuple[list[int], list[str]]:
+        """I film che Radarr sta scaricando in un'altra lingua: li fa ricercare ogni tanto e, quando
+        la versione nella lingua preferita scarica davvero, annulla l'altra (Radarr le tiene tutte e due:
+        un'uscita nella lingua preferita per lui è un miglioramento anche se il film è ancora in coda)."""
+        coda = await tutte_le_pagine(self.radarr._r, "queue", {"includeMovie": "true"})
+        adesso = time.time()
+        cercare, annullare = scelte_film(coda, self._lingua, self.preferita, self._ricerche_film, adesso)
+        tolti = []
+        for r in annullare:
+            await self.radarr._r("DELETE", f"queue/{r['id']}", params={"removeFromClient": "true", "blocklist": "false"})
+            tolti.append(r.get("title", ""))
+        if tolti:
+            log.info("Trovati in %s, annullo le altre versioni: %s", self.preferita.lower(), ", ".join(tolti))
+        if cercare:
+            await self.radarr._r("POST", "command", json={"name": "MoviesSearch", "movieIds": cercare})
+            self._ricerche_film.update({i: adesso for i in cercare})
+            log.info("Film in download in un'altra lingua: chiedo a Radarr di cercarli in %s (%s)",
+                     self.preferita.lower(), len(cercare))
+        in_coda = {r.get("movieId") for r in coda}
+        self._ricerche_film = {i: t for i, t in self._ricerche_film.items() if i in in_coda}
+        return cercare, tolti
+
     async def ciclo_tracce(self) -> None:
-        """Ogni 30 minuti: tracce audio vere e download fermi."""
+        """Ogni 30 minuti: tracce audio vere, download fermi e film in un'altra lingua."""
         while True:
             try:
                 await self.controlla_tracce()
                 await self.cambia_fermi()
+                await self.film_in_altra_lingua()
             except Exception:  # noqa: BLE001 - un errore imprevisto non deve fermare il controllo per sempre
                 log.exception("Errore nel controllo di tracce audio e download fermi")
             await asyncio.sleep(OGNI_CONTROLLO_TRACCE)

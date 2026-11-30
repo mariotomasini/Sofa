@@ -278,3 +278,36 @@ def test_urgentissimo_cerca_subito_solo_se_non_scarica_gia():
     assert not asyncio.run(a.cerca_subito("film:2"))  # sta già scaricando
     assert asyncio.run(a.cerca_subito("serie:5")) and serie.comandi == [{"name": "SeriesSearch", "seriesId": 5}]
     assert not asyncio.run(a.cerca_subito("tmdb:9"))  # un download di Cerca: niente Radarr
+
+
+def test_fermi_aspetta_di_piu_la_lingua_preferita():
+    from app.automatici import ORE_FERMO, ORE_FERMO_PREFERITA, fermi, nella_preferita
+
+    ore = 3600
+    torrent = [{"hash": "A", "name": "Film.2015.iTALiAN.1080p", "state": "stalledDL", "completed": 0, "progress": 0},
+               {"hash": "B", "name": "Film.2015.1080p.BluRay", "state": "stalledDL", "completed": 0, "progress": 0}]
+    ore_di = lambda t: ORE_FERMO_PREFERITA if nella_preferita(t["name"], "it") else ORE_FERMO  # noqa: E731
+    stato, _ = fermi({}, torrent, 0, ore_di=ore_di)
+    assert fermi(stato, torrent, 6 * ore, ore_di=ore_di)[1] == {"b"}  # l'inglese dopo 6 ore
+    assert fermi(stato, torrent, 24 * ore, ore_di=ore_di)[1] == {"a", "b"}  # l'italiano solo dopo 24
+    assert nella_preferita("Film.2015.MULTi.1080p", "it")  # un MULTi può avere l'italiano
+
+
+def test_scelte_film_ricerca_e_annulla():
+    from app.automatici import scelte_film
+
+    lingua = lambda r: r["lingua"]  # noqa: E731
+    r = lambda i, film, lingua, size=100, left=100, titolo="x": {  # noqa: E731
+        "id": i, "movieId": film, "lingua": lingua, "size": size, "sizeleft": left, "title": titolo}
+    coda = [
+        r(1, 10, "Inglese", left=90),                     # solo inglese: da ricercare
+        r(2, 20, "Inglese", left=50), r(3, 20, "Italiano", left=80),  # l'italiano scarica: via l'inglese
+        r(4, 30, "Inglese", left=50), r(5, 30, "Italiano"),           # l'italiano è fermo a zero: si aspetta
+        r(6, 40, "Inglese", left=5),                      # quasi finito: si lascia finire
+        r(7, 50, "", titolo="Film.MULTi.1080p"),          # MULTi senza lingue: non si tocca
+    ]
+    cercare, annullare = scelte_film(coda, lingua, "Italiano", {}, 1000.0)
+    assert cercare == [10]  # il 30 ha già l'italiano in coda: niente ricerca
+    assert [x["id"] for x in annullare] == [2]
+    # cercato da poco: non si richiede
+    assert scelte_film(coda, lingua, "Italiano", {10: 900.0}, 1000.0)[0] == []
