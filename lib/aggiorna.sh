@@ -290,3 +290,27 @@ UNIT
   $root systemctl daemon-reload
   $root systemctl enable --now mediabox-dischi.path mediabox-disco.timer >/dev/null 2>&1
 }
+
+# mediabox.local anche fuori casa, con Tailscale: un piccolo DNS risponde con l'indirizzo
+# Tailscale del PC (lib/tailscale-dns.sh), che legge da solo quando Tailscale si collega.
+# Come il controllo dei dischi, funziona anche da amministratore (prepara-cartella): così chi
+# aveva già mediabox lo riceve senza scrivere niente sul PC.
+installa_dns_tailscale() {
+  [[ -d /run/systemd/system ]] || return 0
+  local root="sudo"
+  [[ "$EUID" -eq 0 ]] && root=""
+  if ! command -v dnsmasq >/dev/null 2>&1; then
+    # solo il programma (dnsmasq-base), senza il servizio di sistema che occuperebbe la porta 53
+    $root apt-get update -qq >/dev/null 2>&1 || true
+    $root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq-base >/dev/null 2>&1 || {
+      avviso "Non sono riuscito a installare dnsmasq: mediabox.local fuori casa non funzionerà (usa l'indirizzo 100.x)."
+      return 0
+    }
+  fi
+  chmod +x "$MEDIABOX_DIR/lib/tailscale-dns.sh" 2>/dev/null || $root chmod +x "$MEDIABOX_DIR/lib/tailscale-dns.sh"
+  $root install -m 0644 "$MEDIABOX_DIR/lib/mediabox-tailscale-dns.service" /etc/systemd/system/mediabox-tailscale-dns.service
+  $root sed -i "s#/opt/mediabox#$MEDIABOX_DIR#g" /etc/systemd/system/mediabox-tailscale-dns.service
+  $root systemctl daemon-reload
+  $root systemctl enable mediabox-tailscale-dns.service >/dev/null 2>&1
+  $root systemctl restart mediabox-tailscale-dns.service >/dev/null 2>&1 || true
+}

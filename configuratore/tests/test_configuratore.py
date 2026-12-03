@@ -785,9 +785,11 @@ def test_navidrome_acceso_di_base(cartella):
     assert "navidrome_dati:/volumi/navidrome_dati" in compose  # nel backup
     assert 'NAVIDROME_URL: "http://navidrome:4533"' in compose
     caddy = (cartella / "generato" / "Caddyfile").read_text()
-    blocco = caddy.split("handle /navidrome/* {", 1)[1].split("}", 1)[0]
+    blocco = caddy.split("handle /navidrome/* {", 1)[1].split("\n\t}\n", 1)[0]
     # le app (Amperfy, Symfonium) non sanno passare la password di Caddy: Navidrome ha il suo accesso
     assert "reverse_proxy navidrome:4533" in blocco and "pannello" not in blocco
+    # ricerca, album, cuore e play passano da Cerca: anche quello che a casa non c'è (fuori_catalogo.py)
+    assert "rewrite * /subsonic/rest/{re.fuori_catalogo.1}?{query}" in blocco and "reverse_proxy cerca:8000" in blocco
     assert "Navidrome" in (cartella / "generato" / "homepage" / "services.yaml").read_text()
 
 
@@ -1123,3 +1125,42 @@ def test_piano_sonos_basta_ricreare():
 
     p = piano({"WITH_SONOS", "SONOS_PASSWORD"})
     assert p.configura == [] and p.prepara
+
+
+def test_lidarr_profilo_solo_i_suoi_dischi_e_cartella_aggiornata():
+    from configuratore.servizi import lidarr as modulo
+
+    class ArrFinto:
+        def __init__(self):
+            self.salvati = []
+            tipo = lambda chiave, nomi: [{chiave: {"name": n}, "allowed": True} for n in nomi]  # noqa: E731
+            self.profili = [{"id": 1, "name": "Standard",
+                             "primaryAlbumTypes": tipo("albumType", ("Album", "EP", "Single")),
+                             "secondaryAlbumTypes": tipo("albumType", ("Studio", "Compilation", "Soundtrack")),
+                             "releaseStatuses": tipo("releaseStatus", ("Official", "Bootleg"))}]
+
+        def get(self, percorso, *a, **kw):
+            if percorso == "metadataprofile":
+                return self.profili
+            return [{"id": 3, "path": modulo.CARTELLA_MUSICA, "defaultMetadataProfileId": 1,
+                     "defaultMonitorOption": "latest", "defaultNewItemMonitorOption": "all"}]
+
+        def post(self, percorso, dati, *a, **kw):
+            self.salvati.append(("POST", percorso, dati))
+            return {**dati, "id": 9}
+
+        def put(self, percorso, dati, *a, **kw):
+            self.salvati.append(("PUT", percorso, dati))
+            return dati
+
+    arr = ArrFinto()
+    id_profilo = modulo.assicura_profilo_metadati(arr)
+    assert id_profilo == 9
+    _, _, profilo = arr.salvati[0]
+    assert profilo["name"] == modulo.PROFILO_METADATI and "id" not in profilo
+    assert {t["albumType"]["name"] for t in profilo["primaryAlbumTypes"] if t["allowed"]} == {"Album", "EP"}
+    assert {t["albumType"]["name"] for t in profilo["secondaryAlbumTypes"] if t["allowed"]} == {"Studio"}
+    modulo.assicura_root_folder(arr, id_profilo)
+    metodo, percorso, cartella = arr.salvati[-1]
+    assert (metodo, percorso) == ("PUT", "rootfolder/3")
+    assert cartella["defaultMetadataProfileId"] == 9 and cartella["defaultMonitorOption"] == "all"

@@ -72,3 +72,20 @@ def test_download_di_cerca_in_coda_in_qbittorrent():
     gruppi = {g["titolo"]: g for g in raggruppa([], [], voci)}
     assert gruppi["Artista · Album"]["stato"] == "coda" and gruppi["Artista · Album"]["stato_testo"] == "1 in coda"
     assert gruppi["Artista · Brano"]["stato"] == "download"
+
+
+def test_gia_in_jellyfin_ma_ancora_in_coda_non_resta_in_importazione():
+    """Radarr/Sonarr tengono in coda il torrent che condivide ancora: per la pagina è finito."""
+    from app.automatici import gia_importato, stato_coda
+    r = {"status": "completed", "trackedDownloadState": "imported", "trackedDownloadStatus": "ok"}
+    assert gia_importato(r)
+    assert stato_coda(r)[0] == "pronto"
+    assert stato_coda({**r, "trackedDownloadState": "importPending"})[0] == "importazione"
+
+
+def test_i_pronti_di_cerca_spariscono_dopo_poco():
+    from app.gruppi_download import PRONTI_PER, raggruppa
+    adesso = 1_000_000.0
+    voce = {"id": 1, "titolo": "Album", "categoria": "musica", "stato": "importato"}
+    assert raggruppa([], [], [{**voce, "aggiornato": adesso - 60}], adesso=adesso)
+    assert not raggruppa([], [], [{**voce, "aggiornato": adesso - PRONTI_PER - 1}], adesso=adesso)

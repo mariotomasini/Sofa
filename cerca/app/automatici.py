@@ -85,12 +85,20 @@ def titolo_film(film: dict, riserva: str = "") -> str:
     return f"{film.get('title') or riserva} ({film.get('year') or ''})".replace(" ()", "")
 
 
+def gia_importato(r: dict) -> bool:
+    """Già in Jellyfin, ma ancora nella coda di Radarr/Sonarr: il torrent finisce di condividere
+    in qBittorrent e solo dopo sparisce dalla coda. Per la pagina Download è finito."""
+    return (r.get("trackedDownloadState") or "") == "imported"
+
+
 def stato_coda(r: dict) -> tuple[str, str]:
     """Lo stato di un download di Radarr/Sonarr detto in parole semplici."""
     if r.get("trackedDownloadStatus") in ("warning", "error") or r.get("status") in ("warning", "failed"):
         messaggi = [m for s in r.get("statusMessages") or [] for m in s.get("messages") or []]
         return "problema", "Problema: " + (messaggi[0] if messaggi else r.get("errorMessage") or "controlla qBittorrent")
     fase = r.get("trackedDownloadState") or ""
+    if fase == "imported":
+        return "pronto", "Pronto in Jellyfin"
     if fase in ("importPending", "importing"):
         return "importazione", "Scaricato: lo sto mettendo in Jellyfin"
     if fase == "importBlocked":
@@ -306,6 +314,8 @@ class Automatici:
             for r in await tutte_le_pagine(self.radarr._r, "queue", {"includeMovie": "true"}):
                 film = r.get("movie") or {}
                 in_coda_film.add(r.get("movieId"))
+                if gia_importato(r):
+                    continue
                 voci.append({**self._da_coda(r, titolo_film(film, r.get("title", "")), "film", [r.get("movieId")]),
                              **gruppo_film(film, r.get("movieId"))})
             for m in await tutte_le_pagine(self.radarr._r, "wanted/missing", {"monitored": "true"}):
@@ -328,6 +338,8 @@ class Automatici:
                 per_torrent: dict[str, list[dict]] = {}
                 for r in coda:
                     in_coda_puntate.add(r.get("episodeId"))
+                    if gia_importato(r):
+                        continue
                     chiave = (r.get("downloadId") or "").lower() or f"voce:{r.get('id')}"
                     per_torrent.setdefault(chiave, []).append(r)
                 for gruppo in per_torrent.values():
@@ -404,7 +416,8 @@ class Automatici:
         film = await self.radarr.film(tmdb_id)
         if not film or not film.get("id"):
             return {"stato": "nessuno"}
-        coda = await self.radarr._r("GET", "queue/details", params={"movieId": film["id"]}) or []
+        coda = [r for r in await self.radarr._r("GET", "queue/details", params={"movieId": film["id"]}) or []
+                if not gia_importato(r)]
         if coda:
             await self._leggi_qbit()
             voce = self._da_coda(coda[0], titolo_film(film), "film", [film["id"]])

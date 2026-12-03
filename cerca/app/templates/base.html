@@ -26,9 +26,9 @@
 
   <header class="testata">
     {% if indietro %}
-    {# come su iPhone: torna alla pagina di prima; se non c'è (link aperto da fuori) va alla pagina iniziale #}
+    {# come su iPhone: torna alla pagina di prima (la strada la ricorda app.js); se non c'è (link aperto da fuori) va alla pagina iniziale #}
     <a class="indietro-ios" href="{{ base }}{{ mondi[mondo].url if mondo in mondi else '/' }}"
-       onclick="if (history.length > 1 && document.referrer.indexOf(location.host) !== -1) { history.back(); return false; }">
+       onclick="return typeof tornaIndietro !== 'function' || tornaIndietro();">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg><span>Indietro</span>
     </a>
     {% endif %}

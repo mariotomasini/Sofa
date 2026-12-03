@@ -83,6 +83,23 @@ def interpreta_tendenze(dati: dict, da_escludere: set[str], quanti: int = 24) ->
     return risultato[:quanti]
 
 
+
+# "Segui l'artista": tutti i suoi dischi, cioè gli album e gli EP ufficiali dove è lui l'artista.
+# Le raccolte, le colonne sonore, i live, i remix e i mixtape restano fuori: lì di solito compare
+# solo con un brano o in un "ft.". (Lo stesso profilo lo crea anche il configuratore.)
+PROFILO_DISCHI = "Solo i suoi dischi"
+TIPI_DISCHI = {"primaryAlbumTypes": ("albumType", {"Album", "EP"}),
+               "secondaryAlbumTypes": ("albumType", {"Studio"}),
+               "releaseStatuses": ("releaseStatus", {"Official"})}
+
+
+def profilo_dischi(base: dict) -> dict:
+    """Il profilo dei metadati di Lidarr con solo i dischi dell'artista ammessi."""
+    voluto = {**base, "name": PROFILO_DISCHI}
+    for campo, (chiave, ammessi) in TIPI_DISCHI.items():
+        voluto[campo] = [{**v, "allowed": (v.get(chiave) or {}).get("name") in ammessi} for v in base.get(campo) or []]
+    return voluto
+
 class Musica:
     def __init__(self, config: Config, archivio: Archivio, client: httpx.AsyncClient, jellyfin) -> None:
         self.config = config
@@ -231,7 +248,25 @@ class Musica:
         return await self.aggiungi_a_lidarr(mbid)
 
     # --- Lidarr --------------------------------------------------------------------------
+    async def _profilo_dischi(self, base: str, intestazioni: dict) -> int | None:
+        """L'id del profilo "Solo i suoi dischi" di Lidarr (album ed EP dell'artista, senza raccolte,
+        colonne sonore, live e remix dove compare solo in un "ft."); se manca lo crea."""
+        profili = (await self.client.get(f"{base}/metadataprofile", headers=intestazioni, timeout=30)).json()
+        if not profili:
+            return None
+        esistente = next((p for p in profili if p.get("name") == PROFILO_DISCHI), None)
+        voluto = profilo_dischi(esistente or next((p for p in profili if p.get("name") == "Standard"), profili[0]))
+        if esistente:
+            if voluto != esistente:
+                await self.client.put(f"{base}/metadataprofile/{esistente['id']}", json=voluto,
+                                      headers=intestazioni, timeout=30)
+            return esistente["id"]
+        r = await self.client.post(f"{base}/metadataprofile", json={k: v for k, v in voluto.items() if k != "id"},
+                                   headers=intestazioni, timeout=30)
+        return r.json().get("id") if r.is_success else None
+
     async def aggiungi_a_lidarr(self, mbid: str) -> str:
+        """"Segui": Lidarr scarica tutti gli album e gli EP dell'artista, e quelli che usciranno."""
         if not self.config.lidarr_url:
             raise ErroreServizio(
                 "Lidarr non è attivo.",
@@ -240,10 +275,11 @@ class Musica:
         intestazioni = {"X-Api-Key": self.config.lidarr_chiave}
         base = f"{self.config.lidarr_url}/api/v1"
         try:
+            profilo = await self._profilo_dischi(base, intestazioni)
             esistenti = (await self.client.get(f"{base}/artist", headers=intestazioni, timeout=30)).json()
-            for a in esistenti:
-                if a.get("foreignArtistId") == mbid:
-                    return f"{a.get('artistName')} è già in Lidarr."
+            gia = next((a for a in esistenti if a.get("foreignArtistId") == mbid), None)
+            if gia:
+                return await self._segui_tutto(base, intestazioni, gia, profilo)
             trovati = (await self.client.get(f"{base}/artist/lookup", params={"term": f"lidarr:{mbid}"},
                                              headers=intestazioni, timeout=60)).json()
             if not trovati:
@@ -257,15 +293,36 @@ class Musica:
             artista.update(
                 rootFolderPath=cartella["path"],
                 qualityProfileId=cartella.get("defaultQualityProfileId") or 1,
-                metadataProfileId=cartella.get("defaultMetadataProfileId") or 1,
+                metadataProfileId=profilo or cartella.get("defaultMetadataProfileId") or 1,
                 monitored=True,
                 monitorNewItems="all",
-                # Solo l'ultimo album: si parte leggeri, il resto si aggiunge da Lidarr
-                addOptions={"monitor": "latest", "searchForMissingAlbums": True},
+                # tutti i suoi dischi, e Lidarr li cerca subito
+                addOptions={"monitor": "all", "searchForMissingAlbums": True},
             )
             r = await self.client.post(f"{base}/artist", json=artista, headers=intestazioni, timeout=60)
         except httpx.HTTPError as exc:
             raise non_raggiungibile("Lidarr", "/lidarr") from exc
         if not r.is_success:
             raise ErroreServizio(f"Lidarr non ha aggiunto l'artista (errore {r.status_code}).", "Riprova da Lidarr.")
-        return f"{artista.get('artistName')} aggiunto: Lidarr scarica il suo ultimo album."
+        return f"Segui {artista.get('artistName')}: Lidarr scarica tutti i suoi album ed EP (non quelli dove è solo ospite)."
+
+    async def _segui_tutto(self, base: str, intestazioni: dict, artista: dict, profilo: int | None) -> str:
+        """Artista già in Lidarr (magari con il solo ultimo album, come prima): ora tutti i suoi dischi."""
+        nome = artista.get("artistName") or "L'artista"
+        aggiornato = {**artista, "monitored": True, "monitorNewItems": "all"}
+        if profilo:
+            aggiornato["metadataProfileId"] = profilo
+        if aggiornato != artista:
+            await self.client.put(f"{base}/artist/{artista['id']}", json=aggiornato, headers=intestazioni, timeout=60)
+            # con il profilo nuovo l'elenco dei dischi cambia: Lidarr lo rilegge prima di cercare
+            await self.client.post(f"{base}/command", json={"name": "RefreshArtist", "artistId": artista["id"]},
+                                   headers=intestazioni, timeout=30)
+        album = (await self.client.get(f"{base}/album", params={"artistId": artista["id"]},
+                                       headers=intestazioni, timeout=60)).json()
+        da_seguire = [a["id"] for a in album if not a.get("monitored")]
+        if da_seguire:
+            await self.client.put(f"{base}/album/monitor", json={"albumIds": da_seguire, "monitored": True},
+                                  headers=intestazioni, timeout=60)
+        await self.client.post(f"{base}/command", json={"name": "ArtistSearch", "artistId": artista["id"]},
+                               headers=intestazioni, timeout=30)
+        return f"Segui già {nome}: Lidarr scarica tutti i suoi album ed EP che mancano."

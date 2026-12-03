@@ -129,11 +129,11 @@ class Deezer:
                 "durata": a.get("duration") or 0, "etichetta": a.get("label") or ""}
 
     # --- ricerca e ascolto ----------------------------------------------------------------------
-    async def cerca(self, testo: str) -> dict:
+    async def cerca(self, testo: str, quanti: int = 10) -> dict:
         artisti, brani, dischi = await asyncio.gather(
             self._get("search/artist", {"q": testo, "limit": 8}, UN_GIORNO),
-            self._get("search/track", {"q": testo, "limit": 10}, UN_GIORNO),
-            self._get("search/album", {"q": testo, "limit": 10}, UN_GIORNO),
+            self._get("search/track", {"q": testo, "limit": quanti}, UN_GIORNO),
+            self._get("search/album", {"q": testo, "limit": quanti}, UN_GIORNO),
         )
         return {"artisti": [artista(a) for a in artisti.get("data", [])],
                 "brani": [brano(t) for t in brani.get("data", [])],

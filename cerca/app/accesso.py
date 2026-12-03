@@ -101,7 +101,8 @@ def iniziali(nome: str) -> str:
 
 
 # percorsi che si aprono anche senza aver scelto chi guarda
-LIBERI = ("/chi-guarda", "/esci", "/static/", "/salute")
+# /subsonic/: le app di musica (fuori_catalogo.py), con utente e password di Navidrome
+LIBERI = ("/chi-guarda", "/esci", "/static/", "/salute", "/subsonic/")
 
 
 def percorso_libero(percorso: str, base: str = "") -> bool:

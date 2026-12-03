@@ -19,7 +19,9 @@ DA_CERCA = {  # stati dei download di Cerca → stati della pagina
     "ricerca": "cerco", "in_corso": "download", "completato": "importazione", "importazione": "importazione",
     "importato": "pronto", "da_associare": "da_associare", "errore": "problema",
 }
-PRONTI_PER = 3 * 24 * 3600  # i download di Cerca già in Jellyfin restano in vista 3 giorni
+# i download di Cerca già in Jellyfin restano in vista pochi minuti, giusto per vedere che sono pronti;
+# poi si trovano in Jellyfin (e nella home, tra gli ultimi scaricati)
+PRONTI_PER = 15 * 60
 IN_CODA_QBIT = {"queuedDL", "pausedDL", "stoppedDL"}  # qBittorrent non l'ha ancora fatto partire
 
 
