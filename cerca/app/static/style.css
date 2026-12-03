@@ -111,6 +111,10 @@ code { font-family: var(--mono); background: var(--rialzo); padding: .05rem .4re
   position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 24px;
   height: 64px; padding: 0 var(--pagina); background: rgb(22 21 19 / .92); border-bottom: 1px solid var(--linea);
   backdrop-filter: blur(12px);
+  /* app sulla schermata Home dell'iPhone: la pagina parte sotto l'ora e la tacca (barra "translucent"),
+     la testata si allarga di quello spazio. Nel browser normale vale 0 e non cambia nulla */
+  height: calc(64px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(var(--pagina), env(safe-area-inset-right)) 0 max(var(--pagina), env(safe-area-inset-left));
 }
 .logo { display: inline-flex; align-items: center; gap: 10px; font-size: 1.1rem; font-weight: 500; border-radius: var(--r); }
 .logo-segno { display: inline-flex; color: var(--lampada); }
@@ -877,7 +881,7 @@ body[data-tema] .logo-segno { color: var(--lampada); }
   body[data-mondo="kids"] { --locandina: 150px; }
   body:not([data-kids]) { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   main { padding-top: 20px; }
-  .testata { height: 56px; gap: 12px; }
+  .testata { height: calc(56px + env(safe-area-inset-top)); gap: 12px; }
   .testata .nav:not([aria-label="Kids"]) { display: none; }
   .logo-con-indietro { margin-left: auto; }
   .logo-con-indietro span:last-child { display: none; }
