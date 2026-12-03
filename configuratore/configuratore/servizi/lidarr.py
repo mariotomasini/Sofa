@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..impostazioni import Impostazioni
-from ..messaggi import ok
+from ..messaggi import ErroreMediabox, avviso, ok
 from .arr import Arr, campi_qbittorrent
 
 CARTELLA_MUSICA = "/data/media/musica"
@@ -54,8 +54,11 @@ def lidarr(imp: Impostazioni) -> Arr:
     return Arr("Lidarr", "http://lidarr:8686/lidarr", imp.obbligatorio("LIDARR_API_KEY"), versione="v1")
 
 
-def assicura_root_folder(arr: Arr, profilo_m: int) -> None:
+def assicura_root_folder(arr: Arr, profilo_m: int | None) -> None:
     esistente = next((r for r in arr.get("rootfolder") if r.get("path", "").rstrip("/") == CARTELLA_MUSICA), None)
+    if profilo_m is None:  # senza il profilo nuovo: lo "Standard", come prima
+        metadati = arr.get("metadataprofile")
+        profilo_m = next((p for p in metadati if p["name"] == "Standard"), metadati[0])["id"]
     if esistente:
         # chi aveva già mediabox: gli artisti seguiti d'ora in poi prendono tutti i loro dischi
         voluto = {**esistente, "defaultMetadataProfileId": profilo_m, "defaultMonitorOption": "all",
@@ -83,9 +86,19 @@ def assicura_root_folder(arr: Arr, profilo_m: int) -> None:
 def configura(imp: Impostazioni, esito) -> None:
     arr = lidarr(imp)
     arr.attendi()
-    profilo_m = assicura_profilo_metadati(arr)
-    ok(f"Profilo \"{PROFILO_METADATI}\": album ed EP dell'artista, senza raccolte e partecipazioni")
-    assicura_root_folder(arr, profilo_m)
+    # il profilo è un di più: se Lidarr lo rifiuta la configurazione va avanti (lo riprova Cerca al primo "Segui")
+    profilo_m = None
+    try:
+        profilo_m = assicura_profilo_metadati(arr)
+        ok(f"Profilo \"{PROFILO_METADATI}\": album ed EP dell'artista, senza raccolte e partecipazioni")
+    except ErroreMediabox as exc:
+        avviso(f"Lidarr non ha accettato il profilo \"{PROFILO_METADATI}\": {exc.cosa}")
+    try:
+        assicura_root_folder(arr, profilo_m)
+    except ErroreMediabox as exc:
+        if not any(r.get("path", "").rstrip("/") == CARTELLA_MUSICA for r in arr.get("rootfolder")):
+            raise  # senza cartella della musica Lidarr non serve: questo sì che va detto
+        avviso(f"Non ho aggiornato la cartella della musica in Lidarr: {exc.cosa}")
     ok(f"Cartella della musica: {CARTELLA_MUSICA}")
     arr.aggiorna_config("naming", NOMI)
     arr.aggiorna_config("mediamanagement", {"copyUsingHardlinks": True, "deleteEmptyFolders": True})
