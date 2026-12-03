@@ -18,6 +18,7 @@ Navidrome (ping), così nessuno scarica senza un account di casa.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import logging
 import time
@@ -41,10 +42,53 @@ PASSA = ("content-type", "content-length", "content-range", "accept-ranges", "co
          "cache-control", "last-modified", "etag")
 ACCESSO_VALIDO = 10 * 60  # un accesso controllato vale 10 minuti (le copertine sono tante)
 DURATA_ANTEPRIMA = 30
+# nella ricerca solo quello che c'entra davvero, e poco: il resto in "Altri risultati"
+MASSIMO = {"artisti": 2, "album": 3, "brani": 5}
+ALTRI_RISULTATI = 50
 
 
 def e_fuori(id_: str) -> bool:
-    return id_.startswith(("dzt-", "dza-", "dzr-"))
+    return id_.startswith(("dzt-", "dza-", "dzr-", "dzq-"))
+
+
+def id_altri(testo: str) -> str:
+    """L'"album" con tutti gli altri risultati di una ricerca: la ricerca sta nell'id."""
+    return "dzq-" + base64.urlsafe_b64encode(testo.encode()).decode().rstrip("=")
+
+
+def testo_da_id(id_: str) -> str:
+    coda = id_.removeprefix("dzq-")
+    try:
+        return base64.urlsafe_b64decode(coda + "=" * (-len(coda) % 4)).decode()[:200]
+    except ValueError:
+        return ""
+
+
+def _parole(testo: str) -> list[str]:
+    return normalizza(testo).split()
+
+
+def contiene(cercate: list[str], *campi: str) -> bool:
+    """Ogni parola cercata è all'inizio di una parola dei campi ("mia mart" va bene per Mia Martini):
+    Deezer trova anche cose che hanno una parola sola in comune, o nessuna."""
+    parole = _parole(" ".join(campi))
+    return bool(cercate) and all(any(p.startswith(c) for p in parole) for c in cercate)
+
+
+def pertinenti(testo: str, trovati: dict) -> tuple[dict, bool]:
+    """I risultati di Deezer che c'entrano davvero con la ricerca, pochi per tipo.
+    True se ne restano fuori altri (allora c'è la voce "Altri risultati")."""
+    cercate = _parole(testo)
+    artisti = [a for a in trovati.get("artisti") or []
+               # l'artista vale anche se il suo nome è dentro la ricerca ("mia martini almeno tu")
+               if contiene(cercate, a.get("nome", "")) or contiene(_parole(a.get("nome", "")), testo)]
+    album = [a for a in trovati.get("album") or [] if contiene(cercate, a.get("artista", ""), a.get("titolo", ""))]
+    brani = [b for b in trovati.get("brani") or []
+             if contiene(cercate, b.get("artista", ""), b.get("titolo", ""), b.get("album", ""))]
+    scelti = {"artisti": artisti[:MASSIMO["artisti"]], "album": album[:MASSIMO["album"]],
+              "brani": brani[:MASSIMO["brani"]]}
+    altri = len(scelti["brani"]) < len(trovati.get("brani") or [])
+    return scelti, altri
 
 
 def numero(id_: str) -> int | None:
@@ -82,7 +126,18 @@ def artista_subsonic(a: dict, dischi: int = 0) -> dict:
             "albumCount": dischi}
 
 
-def aggiungi_fuori_catalogo(risultato: dict, trovati: dict) -> dict:
+def album_altri(testo: str, brani: list[dict]) -> dict:
+    """La voce "⤓ Altri risultati per «…»" in fondo agli album: aprendola ci sono tutti i brani."""
+    copertina = next((f"dza-{b['album_id']}" for b in brani if b.get("album_id")), "")
+    nome = f"{SEGNO}Altri risultati per «{testo}»"
+    voce = {"id": id_altri(testo), "name": nome, "title": nome, "album": nome, "isDir": True, "artist": "Deezer",
+            "songCount": len(brani), "duration": len(brani) * DURATA_ANTEPRIMA, "created": "2000-01-01T00:00:00Z"}
+    if copertina:
+        voce["coverArt"] = copertina
+    return voce
+
+
+def aggiungi_fuori_catalogo(risultato: dict, trovati: dict, testo: str = "", altri: bool = False) -> dict:
     """Ai risultati di Navidrome aggiunge quelli di Deezer che a casa non ci sono."""
     canzoni = list(risultato.get("song") or [])
     dischi = list(risultato.get("album") or [])
@@ -100,6 +155,8 @@ def aggiungi_fuori_catalogo(risultato: dict, trovati: dict) -> dict:
     for b in trovati.get("brani") or []:
         if (normalizza(b.get("artista", "")), normalizza(b.get("titolo", ""))) not in di_casa:
             canzoni.append(song(b))
+    if altri and testo:
+        dischi.append(album_altri(testo, trovati.get("brani") or []))
     return {**risultato, "artist": artisti, "album": dischi, "song": canzoni}
 
 
@@ -208,6 +265,8 @@ class FuoriCatalogo:
             if nome in ("star", "unstar"):
                 return await self._cuore(request, metodo, nome, parametri, base, formato)
             id_ = valori.get("id", "")
+            if nome == "getAlbum" and id_.startswith("dzq-"):
+                return rispondi(ok(base, album=await self._altri(testo_da_id(id_))), formato)
             n = numero(id_)
             if n is None:
                 return rispondi(errore(base, 70, "Non trovato."), formato)
@@ -237,11 +296,20 @@ class FuoriCatalogo:
         prima_pagina = all(valori.get(k, "0") in ("0", "") for k in ("songOffset", "albumOffset", "artistOffset"))
         if risposta.get("status") == "ok" and len(testo) >= 2 and prima_pagina:
             try:
-                trovati = await self.deezer.cerca(testo)
-                risposta[chiave] = aggiungi_fuori_catalogo(risposta.get(chiave) or {}, trovati)
+                scelti, altri = pertinenti(testo, await self.deezer.cerca(testo))
+                risposta[chiave] = aggiungi_fuori_catalogo(risposta.get(chiave) or {}, scelti, testo, altri)
             except ErroreServizio as exc:  # Deezer non risponde: restano i risultati di casa
                 log.info("Fuori catalogo: %s", exc.cosa)
         return rispondi(risposta, formato)
+
+    async def _altri(self, testo: str) -> dict:
+        """Tutti i brani che Deezer trova per la ricerca, anche quelli meno precisi: prima i pertinenti."""
+        if not testo:
+            return album_altri("", [])
+        brani = (await self.deezer.cerca(testo, ALTRI_RISULTATI)).get("brani") or []
+        cercate = _parole(testo)
+        brani.sort(key=lambda b: not contiene(cercate, b.get("artista", ""), b.get("titolo", ""), b.get("album", "")))
+        return {**album_altri(testo, brani), "song": [song(b) for b in brani]}
 
     async def _album(self, n: int) -> dict:
         a = await self.deezer.pagina_album(n)
