@@ -139,6 +139,10 @@ def stampa_riepilogo(imp: Impostazioni, esito: Esito) -> None:
                       + (", copia notturna su un altro disco)" if imp.foto_copia else ")"))
     if imp.bazarr:
         attivi.append("Bazarr (sottotitoli: " + ", ".join(imp.lingue_sottotitoli) + ")")
+    if imp.vpn:
+        attivi.append(f"VPN per i torrent (Gluetun, {imp.get('VPN_FORNITORE')}): se cade, qBittorrent si ferma")
+    if imp.unpackerr:
+        attivi.append("Unpackerr (estrae le release compresse)")
     if imp.flaresolverr:
         attivi.append("FlareSolverr (indexer protetti da Cloudflare)")
     if imp.tgarr:
@@ -151,7 +155,12 @@ def stampa_riepilogo(imp: Impostazioni, esito: Esito) -> None:
         attivi.append(f"HDHomeRun ({imp.hdhomerun})")
     for a in attivi:
         print(f"  {SPUNTA} {a}")
-    if not imp.dvb and not imp.hdhomerun:
+    from .servizi.jellyfin import indirizzo_tv_internet
+
+    if indirizzo_tv_internet(imp):
+        print(f"  {SPUNTA} TV in diretta: canali gratuiti su Internet"
+              + (" e antenna" if imp.dvb or imp.hdhomerun else ""))
+    elif not imp.dvb and not imp.hdhomerun:
         print("  – TV in diretta: nessun tuner trovato, saltata. Se ne colleghi uno, rilancia l'installer.")
     print(f"  {SPUNTA if imp.vaapi else '–'} Transcodifica hardware {'attiva' if imp.vaapi else 'non disponibile'}")
     print(f"  {SPUNTA if imp.get('NTFY_TOPIC') else '–'} Notifiche sul telefono (ntfy)"

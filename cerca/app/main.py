@@ -25,7 +25,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from . import diagnosi, riavvii
+from . import canali_tv, diagnosi, in_jellyfin, riavvii
 from . import home as home_netflix
 from .accesso import COOKIE as COOKIE_UTENTE
 from .accesso import DURATA as DURATA_ACCESSO
@@ -682,6 +682,58 @@ async def esci(request: Request):
 @app.get("/salute")
 async def salute():
     return {"stato": "ok"}
+
+
+@app.get("/jellyfin/web/")
+@app.get("/jellyfin/web/index.html")
+async def pagina_jellyfin(request: Request):
+    """La pagina principale di Jellyfin con lo script che aggiunge i titoli di Cerca alla ricerca.
+    Caddy la chiede qui; se Cerca non risponde, Caddy dà quella originale di Jellyfin."""
+    s = servizi(request)
+    try:
+        r = await s.client.get(f"{s.config.jellyfin_url}/web/index.html", timeout=15)
+        r.raise_for_status()
+    except httpx.HTTPError as exc:
+        log.info("Pagina di Jellyfin non disponibile: %s", exc)
+        return Response("Jellyfin non risponde", status_code=502)
+    pagina = in_jellyfin.con_script(r.text, modelli.env.globals["v"])
+    return HTMLResponse(pagina, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/jellyfin/cerca")
+async def api_jellyfin_cerca(request: Request, q: str):
+    """I titoli che non sono in libreria, per la ricerca di Jellyfin: film e (con Sonarr) serie."""
+    s = servizi(request)
+    q = q.strip()[:100]
+    if len(q) < 2:
+        return {"film": [], "serie": []}
+    serie_attive = bool(s.config.sonarr_url) and not in_kids(request)
+
+    async def libreria(tipo: str) -> set[int]:
+        try:
+            return await asyncio.wait_for(s.jellyfin.tmdb_in_libreria(tipo), 10)
+        except Exception as exc:  # noqa: BLE001 — senza Jellyfin si mostra tutto, non è grave
+            log.info("Libreria di Jellyfin non letta: %s", exc)
+            return set()
+
+    film, gia_film = await asyncio.gather(s.tmdb.cerca(q), libreria("movie"))
+    risposta = {"film": in_jellyfin.fuori_libreria(film, gia_film), "serie": []}
+    if serie_attive:
+        try:
+            serie, gia_serie = await asyncio.gather(s.tmdb.cerca_serie(q), libreria("tv"))
+            risposta["serie"] = in_jellyfin.fuori_libreria(serie, gia_serie, serie=True)
+        except ErroreServizio as exc:
+            log.info("Ricerca delle serie non riuscita: %s", exc.cosa)
+    return risposta
+
+
+@app.get("/canali.m3u")
+async def canali_m3u(request: Request, solo: str = ""):
+    """I canali gratuiti su Internet in ordine come sul televisore: li legge la TV in diretta di Jellyfin."""
+    s = servizi(request)
+    testo = await canali_tv.elenco(s.client, s.archivio, valore=s.config.tv_internet, paese=s.config.paese,
+                                   solo_nazionali=solo == "nazionali")
+    return Response(testo, media_type="audio/x-mpegurl", headers={"Cache-Control": "no-cache"})
 
 
 # --- API usate dalle pagine ----------------------------------------------------------

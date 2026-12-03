@@ -44,6 +44,7 @@ GRUPPI = {
     "WITH_IMMICH": "guardi",
     "WITH_BAZARR": "guardi", "WITH_TGARR": "guardi",
     "AGGIORNAMENTI_AUTOMATICI": "pc", "WITH_BESZEL": "pc", "WITH_FLARESOLVERR": "pc",
+    "WITH_UNPACKERR": "pc",
 }
 TITOLI_VOCI = {
     "WITH_SONARR": ("Serie TV", "Sonarr le scarica e le ordina per stagioni."),
@@ -64,6 +65,8 @@ TITOLI_VOCI = {
                    "tgarr cerca film e serie nei canali e nei gruppi del tuo account Telegram, anche privati."),
     "AGGIORNAMENTI_AUTOMATICI": ("Aggiornamenti automatici", "Di notte installa le nuove versioni di mediabox."),
     "WITH_BESZEL": ("Grafici del PC", "Processore, memoria, dischi e temperatura, con avvisi."),
+    "WITH_UNPACKERR": ("Estrai i download compressi",
+                       "Unpackerr apre da solo le release in .rar, così film e puntate arrivano in Jellyfin."),
     "WITH_FLARESOLVERR": ("Aiuto per i siti protetti", "FlareSolverr serve ad alcuni indexer protetti da Cloudflare."),
 }
 # Scelte di sistema su Windows, applicate dall'installer

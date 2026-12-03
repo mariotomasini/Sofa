@@ -258,3 +258,15 @@ def test_righe_per_piattaforma():
     predefinite = asyncio.run(prova(None))
     titoli = [r["titolo"] for r in predefinite["righe"] if r["tipo"] == "piattaforma"]
     assert titoli == ["Su Netflix", "Su Amazon Prime Video"]
+
+
+def test_top10_ha_l_immagine_larga_per_il_riquadro_in_evidenza():
+    def extra(percorso, parametri):
+        return httpx.Response(200, json={"results": [{**film(1), "backdrop_path": "/largo.jpg"}, film(2)]})
+
+    async def prova():
+        return await crea_tmdb(extra).top_settimana("movie")
+
+    primo, secondo = asyncio.run(prova())
+    assert primo["sfondo"].endswith("/w1280/largo.jpg")
+    assert "sfondo" not in secondo  # senza immagine larga: il riquadro usa la locandina

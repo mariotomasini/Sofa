@@ -180,6 +180,20 @@ class Impostazioni:
         return _si(self.get("WITH_BAZARR", "si"))
 
     @property
+    def vpn(self) -> bool:
+        """I torrent passano da una VPN (Gluetun), con blocco se la VPN cade. Spenta di base."""
+        return _si(self.get("WITH_VPN", "no"))
+
+    @property
+    def vpn_tipo(self) -> str:
+        return "openvpn" if self.get("VPN_TIPO", "wireguard").strip().lower() == "openvpn" else "wireguard"
+
+    @property
+    def unpackerr(self) -> bool:
+        """Unpackerr: estrae le release compresse (.rar) perché Radarr, Sonarr e Lidarr le importino."""
+        return _si(self.get("WITH_UNPACKERR", "si"))
+
+    @property
     def flaresolverr(self) -> bool:
         return _si(self.get("WITH_FLARESOLVERR", "si"))
 

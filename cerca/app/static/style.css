@@ -867,6 +867,12 @@ body[data-tema] .logo-segno { color: var(--lampada); }
   .vetrina.scena { min-height: 440px; }
   .vetrina.scena::after { background: linear-gradient(0deg, var(--fondo-0) 10%, color-mix(in srgb, var(--fondo-0) 60%, transparent) 55%, transparent 80%); }
   .vetrina.scena .vetrina-testo { padding: 20px; }
+  /* senza immagine larga: la locandina nitida in alto che sfuma nel fondo, testo sotto */
+  .vetrina:not(.scena) { min-height: 520px; align-content: end; }
+  .vetrina:not(.scena) .alone {
+    filter: none; opacity: 1; transform: none; background-position: center 15%;
+    mask-image: linear-gradient(180deg, #000 20%, transparent 78%); -webkit-mask-image: linear-gradient(180deg, #000 20%, transparent 78%);
+  }
   .film-testa { grid-template-columns: 180px minmax(0, 1fr); gap: 24px; }
   .disco { grid-template-columns: 1fr; gap: 16px; }
   .due-colonne { grid-template-columns: 1fr; }
@@ -893,6 +899,11 @@ body[data-tema] .logo-segno { color: var(--lampada); }
   .striscia { gap: 12px; }
   .griglia { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
   .vetrina-trama { display: none; }
+  .vetrina h2 { font-size: clamp(1.75rem, 8vw, 2.3rem); }
+  /* pulsanti in griglia: mai uno solo a capo. Con tre, il primo occupa tutta la riga */
+  .vetrina-azioni { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 20px; }
+  .vetrina-azioni > * { justify-content: center; min-width: 0; }
+  .vetrina-azioni > :first-child:nth-last-child(3), .vetrina-azioni > :only-child { grid-column: 1 / -1; }
   .vista-testa h1 { font-size: 1.35rem; }
   .vista-testa .logo-piattaforma.grande { width: 42px; height: 42px; }
   .chip-vista { margin-left: 0; }

@@ -101,8 +101,10 @@ def iniziali(nome: str) -> str:
 
 
 # percorsi che si aprono anche senza aver scelto chi guarda
+# (/canali.m3u: l'elenco dei canali TV per Jellyfin, che non ha il cookie; dentro non c'è niente di privato)
+# (/jellyfin/web/: la pagina di Jellyfin con lo script di Cerca, si apre anche senza aver scelto)
 # /subsonic/: le app di musica (fuori_catalogo.py), con utente e password di Navidrome
-LIBERI = ("/chi-guarda", "/esci", "/static/", "/salute", "/subsonic/")
+LIBERI = ("/chi-guarda", "/esci", "/static/", "/salute", "/canali.m3u", "/jellyfin/web/", "/subsonic/")
 
 
 def percorso_libero(percorso: str, base: str = "") -> bool:

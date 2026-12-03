@@ -39,6 +39,8 @@ class Config:
         return bool(self.tmdb_chiave) and self.tmdb_chiave != "da-impostare"
     tmdb_api: str = field(default_factory=lambda: _env("TMDB_API_URL", "https://api.themoviedb.org/3").rstrip("/"))
     paese: str = field(default_factory=lambda: _env("PAESE", "IT"))
+    # canali gratuiti su Internet per la TV in diretta: si, nazionali, no o l'indirizzo di un elenco M3U
+    tv_internet: str = field(default_factory=lambda: _env("TV_INTERNET", "si"))
     lingua: str = field(default_factory=lambda: _env("LINGUA", "it"))
     prowlarr_url: str = field(default_factory=lambda: _env("PROWLARR_URL", "http://prowlarr:9696/prowlarr"))
     prowlarr_chiave: str = field(default_factory=lambda: _env("PROWLARR_API_KEY"))

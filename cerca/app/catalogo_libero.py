@@ -125,6 +125,7 @@ def riassunto_radarr(f: dict) -> dict:
         "voto": round(float(voto), 1),
         "popolarita": f.get("popularity") or 0,
         "genre_ids": [ID_DA_INGLESE[g.casefold()] for g in f.get("genres") or [] if g.casefold() in ID_DA_INGLESE],
+        **({"sfondo": sfondo(f)} if sfondo(f) else {}),
     }
 
 

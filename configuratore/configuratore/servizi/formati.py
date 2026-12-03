@@ -75,6 +75,16 @@ RE_STRANIERO = audio("|".join([p for _, p in LINGUE.values() if p] + [ALTRE_LING
 # Audio preso dal cinema (MD = mic dubbed, LD = line dubbed): la lingua c'è, ma scarsa
 RE_AUDIO_CINEMA = r"(?i)\b(md|ld|mic[ ._-]?dubbed|line[ ._-]?dubbed)\b"
 RE_3D = r"(?i)\b(3d|sbs|half[ ._-]?ou)\b"
+# Video "ingrandito" da una risoluzione più bassa (anche con l'IA): sembra 1080p ma non lo è
+RE_UPSCALE = r"(?i)\b(upscal(e|ed|es)|re-?grade[sd]?|ai[ ._-]?(enhanced|upscal(e|ed)))\b"
+# Gruppi noti per release finte, ricompresse male o di qualità scarsa (dall'elenco "LQ" delle
+# guide TRaSH). Restano scaricabili, ma solo se non c'è niente di meglio nella stessa lingua.
+GRUPPI_SCARSI = (
+    "aXXo", "CrEwSaDe", "DNL", "FaNGDiNG0", "FRDS", "HD2DVD", "HDTime", "iPlanet", "KiNGDOM", "Leffe",
+    "mHD", "mSD", "nHD", "nikt0", "nSD", "NhaNc3", "PRODJi", "RDN", "SANTi", "STUTTERSHIT", "TBS",
+    "ViSION", "WAF", "x0r",
+)
+RE_GRUPPI_SCARSI = rf"(?i)^({'|'.join(GRUPPI_SCARSI)})$"
 
 # Punti, dal più importante: la lingua dell'audio decide sempre. Tra una lingua e la
 # successiva ci sono 2000 punti, più di tutti gli altri bonus insieme (MULTI 1000,
@@ -139,11 +149,16 @@ def formati(lingue: list[str]) -> dict[str, tuple[int, list[Condizione]]]:
         # -3000: una prima lingua dal cinema batte ancora una seconda lingua pulita
         "Scarto · Audio dal cinema (MD/LD)": (-3000, [("titolo", RE_AUDIO_CINEMA, False, False)]),
         "Scarto · 3D": (-200000, [("titolo", RE_3D, False, False)]),
+        # come l'audio dal cinema: la prima lingua resta davanti, ma tra due versioni nella stessa
+        # lingua vince quella vera
+        "Scarto · Ingrandito (upscale)": (-3000, [("titolo", RE_UPSCALE, False, False)]),
+        "Scarto · Gruppo di bassa qualità": (-3000, [("gruppo", RE_GRUPPI_SCARSI, False, False)]),
     })
     return elenco
 
 
-IMPLEMENTAZIONI = {"titolo": "ReleaseTitleSpecification", "risoluzione": "ResolutionSpecification"}
+IMPLEMENTAZIONI = {"titolo": "ReleaseTitleSpecification", "risoluzione": "ResolutionSpecification",
+                   "gruppo": "ReleaseGroupSpecification"}
 
 
 def condizione(schemi: list[dict], nome: str, tipo: str, valore, negata: bool, obbligatoria: bool) -> dict:

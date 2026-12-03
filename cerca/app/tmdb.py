@@ -33,9 +33,16 @@ def anno(data: str | None) -> str:
     return (data or "")[:4]
 
 
+def con_sfondo(riassunto: dict, f: dict) -> dict:
+    """L'immagine larga del titolo, se c'è: serve al riquadro in evidenza in cima alla home."""
+    if f.get("backdrop_path"):
+        riassunto["sfondo"] = url_immagine(f["backdrop_path"], "w1280")
+    return riassunto
+
+
 def riassunto_film(f: dict) -> dict:
     """Solo i campi che servono alla pagina."""
-    return {
+    return con_sfondo({
         "id": f["id"],
         "titolo": f.get("title") or f.get("original_title") or "",
         "titolo_originale": f.get("original_title") or "",
@@ -44,11 +51,11 @@ def riassunto_film(f: dict) -> dict:
         "trama": f.get("overview") or "",
         "voto": round(f.get("vote_average") or 0, 1),
         "popolarita": f.get("popularity") or 0,
-    }
+    }, f)
 
 
 def riassunto_serie(f: dict) -> dict:
-    return {
+    return con_sfondo({
         "id": f["id"],
         "titolo": f.get("name") or f.get("original_name") or "",
         "titolo_originale": f.get("original_name") or "",
@@ -57,7 +64,7 @@ def riassunto_serie(f: dict) -> dict:
         "trama": f.get("overview") or "",
         "popolarita": f.get("popularity") or 0,
         "serie": True,
-    }
+    }, f)
 
 
 # Generi TMDB adatti ai bambini: animazione e famiglia

@@ -70,7 +70,7 @@ query Titoli($paese: Country!, $lingua: Language!, $quanti: Int!, $filtro: Title
     %s
   }
 }
-""" % (CAMPI % "")
+""" % (CAMPI % " backdrops { backdropUrl }")
 
 
 def corpo(*, serie: bool, ordine: str = "TRENDING", quanti: int = 40, piattaforme: list[str] | None = None,
