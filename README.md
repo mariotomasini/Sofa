@@ -655,9 +655,15 @@ L'installer cerca da solo un tuner:
 
 ### Canali gratuiti su Internet
 
-Anche senza antenna, nella TV in diretta di Jellyfin trovi i **canali italiani gratuiti in chiaro** che le emittenti trasmettono anche su Internet (Rai, Mediaset, La7, molte locali). L'elenco è quello pubblico di [iptv-org](https://github.com/iptv-org/iptv), che raccoglie solo i flussi pubblicati dalle emittenti. Alcuni canali possono non funzionare o cambiare indirizzo: l'elenco si aggiorna da solo.
+Anche senza antenna, nella TV in diretta di Jellyfin trovi i **canali italiani gratuiti in chiaro** che le emittenti trasmettono anche su Internet (Rai, Mediaset, La7, molte locali). L'elenco è quello pubblico di [iptv-org](https://github.com/iptv-org/iptv), che raccoglie solo i flussi pubblicati dalle emittenti; Cerca lo scarica una volta al giorno e lo mette **in ordine come sul televisore**:
 
-`TV_INTERNET` nel file `.env`: `si` (canali del tuo `PAESE`), `no` per spegnerli, oppure l'indirizzo di un altro elenco M3U. Per la guida TV vale `EPG_XMLTV_URL` (vedi sotto).
+- **1–99**: i nazionali con il loro numero del digitale terrestre (1 Rai 1, 2 Rai 2, 3 Rai 3, 4 Rete 4, 5 Canale 5, 6 Italia 1, 7 La7, 8 TV8, 9 Nove, 20, 21 Rai 4, 22 Iris…). I numeri dei canali che non ci sono restano vuoti;
+- **dal 100**: tutti gli altri canali, anche le locali, in ordine alfabetico;
+- **dal 700**: le radio che trasmettono anche in video (RTL 102.5, Radio Zeta…).
+
+Ogni canale compare una volta sola, nella versione migliore, con il nome pulito ("Canale 5", non "Canale 5 HD (1080p) [Geo-blocked]"). Jellyfin non mostra i canali divisi in cartelle: i blocchi di numeri fanno da gruppi. Alcuni canali possono non funzionare o cambiare indirizzo: l'elenco si aggiorna da solo.
+
+`TV_INTERNET` nel file `.env`: `si` (tutti), `nazionali` (solo 1–99), `no` per spegnerli, oppure l'indirizzo di un altro elenco M3U, che Jellyfin usa così com'è. Per la guida TV vale `EPG_XMLTV_URL` (vedi sotto).
 
 Se colleghi un tuner dopo l'installazione, rilancia `./install.sh` (o `installa.cmd`).
 

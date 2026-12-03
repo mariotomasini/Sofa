@@ -101,7 +101,8 @@ def iniziali(nome: str) -> str:
 
 
 # percorsi che si aprono anche senza aver scelto chi guarda
-LIBERI = ("/chi-guarda", "/esci", "/static/", "/salute")
+# (/canali.m3u: l'elenco dei canali TV per Jellyfin, che non ha il cookie; dentro non c'è niente di privato)
+LIBERI = ("/chi-guarda", "/esci", "/static/", "/salute", "/canali.m3u")
 
 
 def percorso_libero(percorso: str, base: str = "") -> bool:

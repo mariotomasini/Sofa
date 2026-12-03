@@ -1259,8 +1259,8 @@ def test_installa_solo_i_plugin_che_mancano():
 def test_tv_internet():
     from configuratore.servizi.jellyfin import indirizzo_tv_internet
 
-    assert indirizzo_tv_internet(Impostazioni({})) == "https://iptv-org.github.io/iptv/countries/it.m3u"
-    assert indirizzo_tv_internet(Impostazioni({"PAESE": "CH"})).endswith("/countries/ch.m3u")
+    assert indirizzo_tv_internet(Impostazioni({})) == "http://cerca:8000/canali.m3u"
+    assert indirizzo_tv_internet(Impostazioni({"TV_INTERNET": "Nazionali"})) == "http://cerca:8000/canali.m3u?solo=nazionali"
     assert indirizzo_tv_internet(Impostazioni({"TV_INTERNET": "no"})) == ""
     assert indirizzo_tv_internet(Impostazioni({"TV_INTERNET": "https://x/lista.m3u"})) == "https://x/lista.m3u"
 
@@ -1317,3 +1317,38 @@ def test_navidrome_last_fm_solo_con_la_chiave(cartella):
     assert env["ND_LISTENBRAINZ_ENABLED"] == "true" and "ND_LASTFM_APIKEY" not in env
     env = _compose(cartella, "LASTFM_API_KEY=abc\nLASTFM_SEGRETO=def\n")["services"]["navidrome"]["environment"]
     assert env["ND_LASTFM_APIKEY"] == "abc" and env["ND_LASTFM_SECRET"] == "def"
+
+
+def test_tv_internet_toglie_il_vecchio_elenco(monkeypatch):
+    from configuratore.riepilogo import Esito
+    from configuratore.servizi import jellyfin
+
+    class Risposta:
+        def __init__(self, dati):
+            self.dati = dati
+
+        def json(self):
+            return self.dati
+
+    class JellyfinFinto:
+        def __init__(self):
+            self.chiamate = []
+
+        def get(self, percorso, cosa, **kw):
+            if percorso == "/System/Configuration/livetv":
+                return Risposta({"TunerHosts": [
+                    {"Id": "vecchio", "Url": "https://iptv-org.github.io/iptv/countries/it.m3u"},
+                    {"Id": "mio", "Url": "http://altro/lista.m3u"}]})
+            return Risposta([{"Key": "RefreshGuide", "Id": "g"}])
+
+        def post(self, percorso, cosa, **kw):
+            self.chiamate.append(("POST", percorso, (kw.get("json") or {}).get("Url")))
+
+        def richiesta(self, metodo, percorso, cosa, **kw):
+            self.chiamate.append((metodo, percorso, kw["params"]["id"]))
+
+    jf = JellyfinFinto()
+    jellyfin.imposta_tv(jf, Impostazioni({}), Esito())
+    assert ("DELETE", "/LiveTv/TunerHosts", "vecchio") in jf.chiamate
+    assert ("POST", "/LiveTv/TunerHosts", "http://cerca:8000/canali.m3u") in jf.chiamate
+    assert not any(c[0] == "DELETE" and c[2] == "mio" for c in jf.chiamate)  # gli elenchi tuoi restano

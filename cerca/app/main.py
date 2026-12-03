@@ -25,7 +25,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from . import diagnosi, riavvii
+from . import canali_tv, diagnosi, riavvii
 from . import home as home_netflix
 from .accesso import COOKIE as COOKIE_UTENTE
 from .accesso import DURATA as DURATA_ACCESSO
@@ -679,6 +679,15 @@ async def esci(request: Request):
 @app.get("/salute")
 async def salute():
     return {"stato": "ok"}
+
+
+@app.get("/canali.m3u")
+async def canali_m3u(request: Request, solo: str = ""):
+    """I canali gratuiti su Internet in ordine come sul televisore: li legge la TV in diretta di Jellyfin."""
+    s = servizi(request)
+    testo = await canali_tv.elenco(s.client, s.archivio, valore=s.config.tv_internet, paese=s.config.paese,
+                                   solo_nazionali=solo == "nazionali")
+    return Response(testo, media_type="audio/x-mpegurl", headers={"Cache-Control": "no-cache"})
 
 
 # --- API usate dalle pagine ----------------------------------------------------------

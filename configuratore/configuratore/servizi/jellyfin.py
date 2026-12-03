@@ -402,18 +402,22 @@ def installa_plugin(jf: Jellyfin, nomi: list[str]) -> list[str]:
 
 
 # Canali italiani gratuiti in chiaro trasmessi anche su Internet (Rai, Mediaset, locali…),
-# dall'elenco pubblico di iptv-org: solo flussi pubblicati dalle emittenti stesse.
-TV_INTERNET_PREDEFINITA = "https://iptv-org.github.io/iptv/countries/{paese}.m3u"
+# dall'elenco pubblico di iptv-org: solo flussi pubblicati dalle emittenti stesse. Cerca lo
+# rimette in ordine come sul televisore (numeri del digitale terrestre, niente doppioni).
+TV_INTERNET_CERCA = "http://cerca:8000/canali.m3u"
+# indirizzi usati prima per lo stesso elenco: il sintonizzatore vecchio si toglie
+TV_INTERNET_VECCHI = ("https://iptv-org.github.io/iptv/countries/", TV_INTERNET_CERCA)
 
 
 def indirizzo_tv_internet(imp: Impostazioni) -> str:
-    """L'elenco dei canali (TV_INTERNET=si, oppure l'indirizzo di un altro elenco M3U; "no" = spenta)."""
+    """L'elenco dei canali per Jellyfin. TV_INTERNET: si (tutti), nazionali (solo quelli col numero
+    del digitale terrestre), no (spenta), oppure l'indirizzo di un altro elenco M3U, usato così com'è."""
     valore = imp.get("TV_INTERNET", "si").strip()
     if valore.lower() in {"no", "0", "false", "off", ""}:
         return ""
     if valore.lower().startswith(("http://", "https://")):
         return valore
-    return TV_INTERNET_PREDEFINITA.format(paese=imp.get("PAESE", "IT").strip().lower() or "it")
+    return TV_INTERNET_CERCA + ("?solo=nazionali" if valore.lower() == "nazionali" else "")
 
 
 def imposta_tv(jf: Jellyfin, imp: Impostazioni, esito) -> None:
@@ -482,6 +486,13 @@ def imposta_tv(jf: Jellyfin, imp: Impostazioni, esito) -> None:
         )
         aggiungi_guida("http://tvheadend:9981/tv/xmltv/channels", "TVHeadend")
     tv_internet = indirizzo_tv_internet(imp)
+    for vecchio in sintonizzatori:
+        url = vecchio.get("Url") or ""
+        if url != tv_internet and url.startswith(TV_INTERNET_VECCHI) and vecchio.get("Id"):
+            jf.richiesta("DELETE", "/LiveTv/TunerHosts", "togliere il vecchio elenco dei canali",
+                         params={"id": vecchio["Id"]})
+            url_presenti.discard(url)
+            ok("Tolto il vecchio elenco dei canali su Internet (ora sono in ordine come sul televisore)")
     if tv_internet:
         aggiungi_tuner(
             {
