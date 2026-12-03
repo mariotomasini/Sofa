@@ -41,6 +41,12 @@
 
 	# --- Jellyfin (base URL /jellyfin impostato dentro Jellyfin) ---------
 	redir /jellyfin /jellyfin/
+	# La pagina principale di Jellyfin passa da Cerca, che aggiunge alla ricerca i titoli da
+	# scaricare. Se Cerca non risponde, sotto (handle_errors) arriva quella originale.
+	@pagina_jellyfin path /jellyfin/web/ /jellyfin/web/index.html
+	handle @pagina_jellyfin {
+		reverse_proxy cerca:8000
+	}
 	handle /jellyfin/* {
 		reverse_proxy jellyfin:8096
 	}
@@ -121,6 +127,12 @@
 	}
 
 	handle_errors 502 503 504 {
+		# Cerca non risponde: Jellyfin si apre lo stesso, senza i titoli di Cerca
+		@pagina_jellyfin_errore path /jellyfin/web/ /jellyfin/web/index.html
+		handle @pagina_jellyfin_errore {
+			reverse_proxy jellyfin:8096
+		}
+		handle {
 		header Content-Type "text/html; charset=utf-8"
 		respond `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <body style="font-family:sans-serif;background:#111;color:#eee;padding:2em;font-size:1.3em">
@@ -128,6 +140,7 @@
 <p>Potrebbe essere ancora in avvio: aspetta un minuto e ricarica la pagina.</p>
 <p>Se il problema resta, sul PC di mediabox scrivi <code>mediabox status</code> e poi <code>mediabox restart</code>.</p>
 <p><a style="color:#8cf" href="/">Torna alla pagina iniziale</a></p></body>` {err.status_code}
+		}
 	}
 }
 

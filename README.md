@@ -233,6 +233,15 @@ I consigli, "Continua a guardare" e le piattaforme scelte sono di chi sta guarda
 3. Nella scheda del film premi **Scarica**: mediabox sceglie da solo la versione migliore (prima in italiano), la scarica e la mette in Jellyfin con i sottotitoli. Il tasto lascia il posto allo stato: cerco, in coda, in download con la pellicola che avanza, pronto. Nella stessa scheda ci sono **Trailer** e, con la chiave TMDB, **Avvisami se diventa gratis**.
 4. Segui l'avanzamento nella pagina **Download**: in cima c'è quello che sta scaricando adesso e la velocità di tutti i download insieme, dal vivo; sotto, una locandina per ogni film o serie con il suo stato. Tocca una locandina per vedere i singoli file. A download finito mediabox passa il film a Radarr, che lo rinomina e lo mette nella libreria **Film** di Jellyfin con la locandina. Lo stato diventa **"Pronto in Jellyfin"**.
 
+### Cercare direttamente da Jellyfin
+
+Nella ricerca di Jellyfin, sotto i risultati della libreria, compare **"Non è in libreria? Da Cerca"**: i film (e, con Sonarr, le serie) che non hai, ognuno con **Scarica** o **Segui la serie**. Il titolo arriva in Jellyfin da solo, come se l'avessi scaricato da Cerca.
+
+- Serve aver scelto **chi guarda** in Cerca almeno una volta su quel dispositivo (lo stesso indirizzo, lo stesso cookie). Se manca, Jellyfin te lo ricorda con un link.
+- Funziona dove Jellyfin usa la sua pagina web: browser, app Jellyfin per iPhone e Android, TV Samsung e LG.
+- Non c'è nelle app scritte a parte: Jellyfin per Android TV e Fire TV, Swiftfin, Infuse e simili.
+- Nessun plugin: Caddy fa passare la pagina principale di Jellyfin da Cerca, che aggiunge una riga di script. Se Cerca è spento, Jellyfin si apre normalmente, solo senza questa sezione.
+
 ### Cerca come app sul telefono
 
 Puoi mettere Cerca nella schermata Home del telefono: si apre a tutto schermo, con la sua icona, come un'app.
