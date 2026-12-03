@@ -285,7 +285,28 @@ qBittorrent è impostato in modo fisso così:
 - upload limitato a **100 KiB/s**;
 - **8 download insieme**, gli altri aspettano in coda. I torrent lenti o senza fonti non tengono il posto, e gli *Urgentissimi* sono i primi della coda. Se per 5 minuti la velocità totale resta sotto i **4 MB/s** (`DOWNLOAD_VELOCITA_OBIETTIVO` nel file `.env`) e ci sono torrent in coda, Cerca ne fa partire 2 in più alla volta, fino a 24; se i posti in più non alzano la velocità (la linea è già piena) torna indietro e non riprova per mezz'ora, e quando va ben oltre l'obiettivo torna piano piano a 8;
 - rapporto massimo **0**: appena finito il download, il torrent si **ferma**;
-- **UPnP e NAT-PMP spenti**: nessuna porta viene aperta sul router.
+- **UPnP e NAT-PMP spenti**: nessuna porta viene aperta sul router;
+- **niente programmi nei download**: i file `.exe`, `.msi`, `.bat`, `.scr`, `.lnk` e simili non vengono nemmeno scaricati. Un film non contiene mai programmi: sono quasi sempre torrent finti con un virus.
+
+### Release compresse e versioni scadenti
+
+- **Unpackerr** (acceso di base, `WITH_UNPACKERR`) estrae da solo le release in `.rar`, `.zip` o `.7z`, così Radarr, Sonarr e Lidarr le importano; dopo l'importazione toglie i file estratti.
+- Radarr e Sonarr mettono in fondo, a parità di lingua, le versioni **ingrandite** ("upscaled", "AI enhanced": sembrano 1080p ma non lo sono) e quelle dei **gruppi noti per release scadenti o finte** (dall'elenco delle guide TRaSH). Si scaricano solo se non c'è altro nella stessa lingua: la lingua dell'audio resta la cosa più importante.
+
+### VPN per i torrent
+
+Se hai un abbonamento a una VPN, puoi far passare **solo qBittorrent** dalla VPN con **Gluetun**. Se la VPN cade, qBittorrent resta senza rete invece di scaricare con il tuo indirizzo. Il resto di mediabox (Jellyfin, Cerca, Soulseek…) non passa dalla VPN. Nel file `.env`:
+
+```
+WITH_VPN=si
+VPN_FORNITORE=mullvad          # come lo scrive Gluetun: mullvad, protonvpn, airvpn, nordvpn, surfshark…
+VPN_TIPO=wireguard             # oppure openvpn
+VPN_WIREGUARD_CHIAVE=…         # PrivateKey dal file WireGuard del fornitore
+VPN_WIREGUARD_INDIRIZZI=…      # Address dallo stesso file (es. 10.64.222.21/32)
+VPN_PAESI=Switzerland          # facoltativo
+```
+
+Con OpenVPN servono invece `VPN_UTENTE` e `VPN_PASSWORD` (le credenziali OpenVPN, di solito diverse da quelle del sito). Poi esegui `mediabox configura`. I fornitori supportati sono elencati nella [wiki di Gluetun](https://github.com/qdm12/gluetun-wiki). Il port forwarding della VPN non viene impostato: i download funzionano lo stesso, perché le connessioni partono da te.
 
 ---
 
@@ -430,6 +451,11 @@ Con molti brani ci vogliono ore. Quanti se ne trovano dipende da Soulseek (se è
 
 La musica che c'è già compare dopo la prima scansione, in pochi minuti; quella nuova appena arriva (al più tardi entro un'ora). Navidrome è leggero (circa 50 MB di memoria): se non ti serve, spegnilo dalle impostazioni (*Musica nelle app per telefono*).
 
+#### Radio e ascolti registrati
+
+- **Radio**: nelle app della musica (Amperfy, Symfonium, Feishin), alla voce *Radio*, trovi le **40 radio italiane più ascoltate**, dall'archivio libero [Radio Browser](https://www.radio-browser.info). Si aggiungono solo la prima volta: poi le togli o ne aggiungi altre da Navidrome. Il numero si cambia con `RADIO_INTERNET` (0 = nessuna).
+- **ListenBrainz e Last.fm**: ognuno può registrare quello che ascolta, per avere statistiche e consigli. ListenBrainz è gratuito e senza chiavi: in Navidrome apri il tuo profilo → *Impostazioni personali* e incolla il token di [listenbrainz.org](https://listenbrainz.org). Per Last.fm serve prima una chiave API gratuita ([last.fm/api](https://www.last.fm/api)) in `LASTFM_API_KEY` e `LASTFM_SEGRETO` nel file `.env`.
+
 ### Scoprire musica nuova
 
 Nella pagina **Musica** di Cerca trovi:
@@ -451,6 +477,16 @@ Per trovarne di più in italiano crea un account gratuito su [opensubtitles.com]
 ### Saghe
 
 I film della stessa saga (es. tutti i "Rocky" o tutti gli "Harry Potter") vengono raggruppati da soli in Jellyfin, nella sezione **Collezioni** della libreria Film.
+
+### Plugin di Jellyfin
+
+Oltre a Intro Skipper, mediabox installa dal catalogo ufficiale di Jellyfin:
+
+- **Trakt**: segna su [trakt.tv](https://trakt.tv) quello che guardi, con cronologia, liste e consigli. Ognuno lo collega una volta: *Pannello di controllo → Plugin → Trakt*, sceglie il suo utente e preme **Autorizza** (serve un account gratuito su trakt.tv);
+- **Fanart**: loghi, sfondi e copertine più curate da fanart.tv;
+- **AniList**, solo con gli anime: titoli, trame e voti degli anime presi da AniList.
+
+Si scelgono con `JELLYFIN_PLUGIN` nel file `.env` (predefinito `Trakt,Fanart`; vuoto = nessuno).
 
 ### Indexer protetti da Cloudflare
 
@@ -615,7 +651,13 @@ L'installer cerca da solo un tuner:
 
 - **HDHomeRun** in rete → viene collegato a Jellyfin automaticamente;
 - **chiavetta USB DVB-T2** (solo Linux) → viene avviato **TVHeadend** e collegato a Jellyfin, guida TV compresa;
-- **nessun tuner** → la TV in diretta viene saltata, e il riepilogo lo dice.
+- **nessun tuner** → restano i canali gratuiti su Internet (sotto).
+
+### Canali gratuiti su Internet
+
+Anche senza antenna, nella TV in diretta di Jellyfin trovi i **canali italiani gratuiti in chiaro** che le emittenti trasmettono anche su Internet (Rai, Mediaset, La7, molte locali). L'elenco è quello pubblico di [iptv-org](https://github.com/iptv-org/iptv), che raccoglie solo i flussi pubblicati dalle emittenti. Alcuni canali possono non funzionare o cambiare indirizzo: l'elenco si aggiorna da solo.
+
+`TV_INTERNET` nel file `.env`: `si` (canali del tuo `PAESE`), `no` per spegnerli, oppure l'indirizzo di un altro elenco M3U. Per la guida TV vale `EPG_XMLTV_URL` (vedi sotto).
 
 Se colleghi un tuner dopo l'installazione, rilancia `./install.sh` (o `installa.cmd`).
 
@@ -836,7 +878,7 @@ Alcune idee (Bazarr, FlareSolverr, anime, menu delle scelte) vengono dal progett
 
 L'aspetto di Cerca è stato ridisegnato con il metodo [unslop](https://github.com/heydamir/unslop) di Damir Sokolovsky ([@heydamir](https://x.com/heydamir), CC BY 4.0). Le animazioni seguono il modo di lavorare di [OpenMotion](https://github.com/nexu-io/openmotion) (timeline [GSAP](https://gsap.com), linee che si disegnano, titoli che compaiono da una maschera); alcuni componenti sono rifatti senza React a partire da [kokonutui](https://github.com/kokonut-labs/kokonutui) (tieni premuto per confermare, campanella, schede con l'indicatore che scorre, avvisi, barre dei controlli) e da [bklit-ui](https://github.com/bklit/bklit-ui) (la lancetta del disco e la linea della velocità). I dettagli e le licenze sono in `cerca/app/static/vendor/CREDITI.md`.
 
-[Jellyfin](https://jellyfin.org), [qBittorrent](https://www.qbittorrent.org), [Radarr](https://radarr.video), [Prowlarr](https://prowlarr.com), [Sonarr](https://sonarr.tv), [Lidarr](https://lidarr.audio), [Navidrome](https://www.navidrome.org), [Bazarr](https://www.bazarr.media), [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), [TVHeadend](https://tvheadend.org), [Caddy](https://caddyserver.com), [Homepage](https://gethomepage.dev), [Intro Skipper](https://github.com/intro-skipper/intro-skipper). I dati dei film vengono da [TMDB](https://www.themoviedb.org) e quelli sulla disponibilità da [JustWatch](https://www.justwatch.com). Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB.
+[Jellyfin](https://jellyfin.org), [qBittorrent](https://www.qbittorrent.org), [Radarr](https://radarr.video), [Prowlarr](https://prowlarr.com), [Sonarr](https://sonarr.tv), [Lidarr](https://lidarr.audio), [Navidrome](https://www.navidrome.org), [Bazarr](https://www.bazarr.media), [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), [TVHeadend](https://tvheadend.org), [Caddy](https://caddyserver.com), [Homepage](https://gethomepage.dev), [Intro Skipper](https://github.com/intro-skipper/intro-skipper), [Unpackerr](https://unpackerr.zip), [Gluetun](https://github.com/qdm12/gluetun). Canali TV da [iptv-org](https://github.com/iptv-org/iptv), radio da [Radio Browser](https://www.radio-browser.info). I dati dei film vengono da [TMDB](https://www.themoviedb.org) e quelli sulla disponibilità da [JustWatch](https://www.justwatch.com). Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB.
 
 ### Uso responsabile
 

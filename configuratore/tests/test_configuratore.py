@@ -505,8 +505,12 @@ def _punti(nome, lingue=("it", "es", "en"), risoluzione=1080):
     for _, (p, condizioni) in formati(list(lingue)).items():
         esiti = []
         for tipo, valore, negata, _ in condizioni:
-            vero = (bool(re.search(valore.removeprefix("(?i)"), nome, re.I)) if tipo == "titolo"
-                    else valore == risoluzione)
+            if tipo == "titolo":
+                vero = bool(re.search(valore.removeprefix("(?i)"), nome, re.I))
+            elif tipo == "gruppo":  # il gruppo è dopo l'ultimo "-", come lo legge Radarr
+                vero = "-" in nome and bool(re.search(valore.removeprefix("(?i)"), nome.rsplit("-", 1)[1], re.I))
+            else:
+                vero = valore == risoluzione
             esiti.append(vero != negata)
         if all(esiti):
             totale += p
@@ -542,6 +546,26 @@ def test_solo_sottotitoli_non_raggiunge_il_limite():
 ])
 def test_prima_l_audio_poi_i_sottotitoli(migliore, peggiore):
     assert _punti(migliore) > _punti(peggiore)
+
+
+@pytest.mark.parametrize("migliore, peggiore", [
+    # stessa lingua: vince la versione vera, non quella ingrandita o di un gruppo scarso
+    ("Film.2023.ITA.1080p.WEB-DL-FHC", "Film.2023.ITA.1080p.Upscaled.WEB-DL-FHC"),
+    ("Film.2023.ITA.1080p.WEB-DL-FHC", "Film.2023.ITA.1080p.AI.Enhanced-FHC"),
+    ("Film.2023.ENG.1080p.BluRay-SPARKS", "Film.2023.ENG.1080p.BluRay-aXXo"),
+    # ma la prima lingua resta davanti a tutto
+    ("Film.2023.ITA.1080p.Upscaled-aXXo", "Film.2023.SPA.1080p.BluRay-SPARKS"),
+])
+def test_scarti_di_qualita(migliore, peggiore):
+    assert _punti(migliore) > _punti(peggiore)
+
+
+def test_scarti_non_toccano_i_nomi_normali():
+    from configuratore.servizi.formati import RE_GRUPPI_SCARSI, RE_UPSCALE
+    for nome in ("Scalextric.2023.1080p", "Regret.2023.ITA.1080p", "Gradevole.2020.ITA"):
+        assert not re.search(RE_UPSCALE.removeprefix("(?i)"), nome, re.I)
+    assert not re.search(RE_GRUPPI_SCARSI.removeprefix("(?i)"), "mHDx", re.I)
+    assert re.search(RE_GRUPPI_SCARSI.removeprefix("(?i)"), "axxo", re.I)
 
 
 def test_prima_lingua_dalle_impostazioni():
@@ -833,6 +857,9 @@ def test_configura_navidrome(cartella, monkeypatch):
             return httpx.Response(200, json={"id": "x"})
         if percorso == "/navidrome/rest/startScan.view":
             return httpx.Response(200, json={"subsonic-response": {"status": "ok"}})
+        if percorso == "/navidrome/rest/getInternetRadioStations.view":  # le radio ci sono già
+            return httpx.Response(200, json={"subsonic-response": {"internetRadioStations": {
+                "internetRadioStation": [{"name": "Rai Radio 1", "streamUrl": "http://rai/1.mp3"}]}}})
         raise AssertionError(percorso)
 
     vero = httpx.Client
@@ -1123,3 +1150,170 @@ def test_piano_sonos_basta_ricreare():
 
     p = piano({"WITH_SONOS", "SONOS_PASSWORD"})
     assert p.configura == [] and p.prepara
+
+
+def _compose(cartella, righe: str = "") -> dict:
+    import yaml
+
+    with open(cartella / ".env", "a") as f:
+        f.write(righe)
+    genera(Impostazioni.carica(cartella), cartella)
+    return yaml.safe_load((cartella / "generato" / "docker-compose.yml").read_text())
+
+
+def test_unpackerr_acceso_di_base_con_i_servizi_attivi(cartella):
+    servizi = _compose(cartella, "WITH_LIDARR=si\nLIDARR_API_KEY=l\n")["services"]
+    env = servizi["unpackerr"]["environment"]
+    assert env["UN_RADARR_0_URL"] == "http://radarr:7878/radarr" and env["UN_RADARR_0_API_KEY"] == "r"
+    assert env["UN_LIDARR_0_PATHS_0"] == "/data/downloads"
+    assert "UN_SONARR_0_URL" not in env  # Sonarr è spento
+    assert servizi["unpackerr"]["image"].startswith("docker.io/golift/unpackerr:")
+
+
+def test_unpackerr_si_spegne(cartella):
+    assert "unpackerr" not in _compose(cartella, "WITH_UNPACKERR=no\n")["services"]
+
+
+def test_senza_vpn_qbittorrent_ha_le_sue_porte(cartella):
+    servizi = _compose(cartella)["services"]
+    assert "gluetun" not in servizi
+    assert "network_mode" not in servizi["qbittorrent"] and servizi["qbittorrent"]["ports"]
+
+
+def test_vpn_wireguard_qbittorrent_esce_solo_dalla_vpn(cartella):
+    servizi = _compose(cartella, "WITH_VPN=si\nVPN_FORNITORE=mullvad\nVPN_WIREGUARD_CHIAVE=k$y\n"
+                                 "VPN_WIREGUARD_INDIRIZZI=10.0.0.2/32\nVPN_PAESI=Switzerland\n")["services"]
+    qb, vpn = servizi["qbittorrent"], servizi["gluetun"]
+    assert qb["network_mode"] == "service:gluetun" and "ports" not in qb
+    assert qb["depends_on"]["gluetun"]["condition"] == "service_healthy"
+    # gli altri servizi continuano a chiamarlo "qbittorrent"
+    assert vpn["networks"]["default"]["aliases"] == ["qbittorrent"]
+    assert vpn["environment"]["VPN_TYPE"] == "wireguard"
+    assert vpn["environment"]["WIREGUARD_PRIVATE_KEY"] == "k$$y"  # "$" raddoppiato per Docker Compose
+    assert vpn["environment"]["SERVER_COUNTRIES"] == "Switzerland"
+    assert "OPENVPN_USER" not in vpn["environment"]
+
+
+def test_vpn_openvpn(cartella):
+    vpn = _compose(cartella, "WITH_VPN=si\nVPN_FORNITORE=nordvpn\nVPN_TIPO=OpenVPN\n"
+                             "VPN_UTENTE=u\nVPN_PASSWORD=p\n")["services"]["gluetun"]["environment"]
+    assert vpn["VPN_TYPE"] == "openvpn" and vpn["OPENVPN_USER"] == "u" and "WIREGUARD_PRIVATE_KEY" not in vpn
+    assert "SERVER_COUNTRIES" not in vpn
+
+
+@pytest.mark.parametrize("righe, manca", [
+    ("WITH_VPN=si\n", "VPN_FORNITORE"),
+    ("WITH_VPN=si\nVPN_FORNITORE=mullvad\nVPN_WIREGUARD_CHIAVE=k\n", "VPN_WIREGUARD_INDIRIZZI"),
+    ("WITH_VPN=si\nVPN_FORNITORE=nordvpn\nVPN_TIPO=openvpn\nVPN_UTENTE=u\n", "VPN_PASSWORD"),
+])
+def test_vpn_senza_credenziali_da_errore(cartella, righe, manca):
+    with pytest.raises(ErroreMediabox) as e:
+        _compose(cartella, righe)
+    assert manca in e.value.cosa
+
+
+def test_piano_vpn_non_riconfigura_tutto():
+    from configuratore.piano_impostazioni import piano
+
+    p = piano({"WITH_VPN", "VPN_FORNITORE", "VPN_WIREGUARD_CHIAVE", "WITH_UNPACKERR"})
+    assert p.configura == [] and p.prepara
+
+
+def test_plugin_jellyfin_scelti():
+    from configuratore.servizi.jellyfin import plugin_scelti
+
+    assert plugin_scelti(Impostazioni({})) == ["Trakt", "Fanart"]
+    assert plugin_scelti(Impostazioni({"WITH_ANIME": "si"})) == ["Trakt", "Fanart", "AniList"]
+    assert plugin_scelti(Impostazioni({"JELLYFIN_PLUGIN": " fanart , Fanart,", "WITH_ANIME": "no"})) == ["Fanart"]
+    assert plugin_scelti(Impostazioni({"JELLYFIN_PLUGIN": "anilist", "WITH_ANIME": "si"})) == ["AniList"]
+
+
+def test_installa_solo_i_plugin_che_mancano():
+    from configuratore.servizi.jellyfin import installa_plugin
+
+    class Risposta:
+        def __init__(self, dati):
+            self.dati = dati
+
+        def json(self):
+            return self.dati
+
+    class JellyfinFinto:
+        def __init__(self):
+            self.installati = []
+
+        def get(self, percorso, cosa, **kw):
+            if percorso == "/Plugins":
+                return Risposta([{"Name": "Fanart"}])
+            return Risposta([{"name": "Trakt", "guid": "g-trakt"}, {"name": "Fanart", "guid": "g-fanart"}])
+
+        def post(self, percorso, cosa, **kw):
+            self.installati.append((percorso, kw["params"]["assemblyGuid"]))
+
+    jf = JellyfinFinto()
+    assert installa_plugin(jf, ["trakt", "Fanart", "Inesistente"]) == ["Trakt"]
+    assert jf.installati == [("/Packages/Installed/Trakt", "g-trakt")]
+    assert installa_plugin(jf, []) == []
+
+
+def test_tv_internet():
+    from configuratore.servizi.jellyfin import indirizzo_tv_internet
+
+    assert indirizzo_tv_internet(Impostazioni({})) == "https://iptv-org.github.io/iptv/countries/it.m3u"
+    assert indirizzo_tv_internet(Impostazioni({"PAESE": "CH"})).endswith("/countries/ch.m3u")
+    assert indirizzo_tv_internet(Impostazioni({"TV_INTERNET": "no"})) == ""
+    assert indirizzo_tv_internet(Impostazioni({"TV_INTERNET": "https://x/lista.m3u"})) == "https://x/lista.m3u"
+
+
+def test_radio_scelte_senza_doppioni():
+    from configuratore.servizi.navidrome import scegli_radio
+
+    stazioni = [
+        {"name": "Rai Radio 1", "url_resolved": "http://rai/1.mp3", "homepage": "http://rai", "lastcheckok": 1},
+        {"name": "rai  radio 1", "url_resolved": "http://altro/1.mp3"},  # stesso nome
+        {"name": "Copia", "url_resolved": "http://rai/1.mp3"},  # stesso flusso
+        {"name": "Rotta", "url_resolved": "http://rotta", "lastcheckok": 0},
+        {"name": "Senza indirizzo", "url_resolved": "", "url": "ftp://x"},
+        {"name": "Radio 105", "url": "https://105/radio.mp3"},
+        {"name": "Terza", "url_resolved": "http://terza"},
+    ]
+    scelte = scegli_radio(stazioni, 2)
+    assert scelte == [{"nome": "Rai Radio 1", "url": "http://rai/1.mp3", "sito": "http://rai"},
+                      {"nome": "Radio 105", "url": "https://105/radio.mp3", "sito": ""}]
+
+
+def test_numero_radio():
+    from configuratore.servizi.navidrome import numero_radio
+
+    assert numero_radio(Impostazioni({})) == 40
+    assert numero_radio(Impostazioni({"RADIO_INTERNET": "0"})) == 0
+    assert numero_radio(Impostazioni({"RADIO_INTERNET": "no"})) == 0
+    assert numero_radio(Impostazioni({"RADIO_INTERNET": "1000"})) == 200
+    assert numero_radio(Impostazioni({"RADIO_INTERNET": "boh"})) == 40
+
+
+def test_radio_solo_la_prima_volta(monkeypatch):
+    from configuratore.servizi import navidrome
+
+    class NavidromeFinto:
+        def __init__(self, presenti):
+            self.presenti, self.aggiunte = presenti, []
+
+        def radio(self, imp):
+            return self.presenti
+
+        def aggiungi_radio(self, imp, stazione):
+            self.aggiunte.append(stazione["nome"])
+
+    monkeypatch.setattr(navidrome, "radio_piu_ascoltate", lambda paese, quante: [{"nome": paese, "url": "u"}])
+    nuovo = NavidromeFinto([])
+    assert navidrome.aggiungi_radio(nuovo, Impostazioni({"PAESE": "IT"})) == 1 and nuovo.aggiunte == ["IT"]
+    gia = NavidromeFinto([{"name": "Mia"}])
+    assert navidrome.aggiungi_radio(gia, Impostazioni({})) == 0 and gia.aggiunte == []
+
+
+def test_navidrome_last_fm_solo_con_la_chiave(cartella):
+    env = _compose(cartella)["services"]["navidrome"]["environment"]
+    assert env["ND_LISTENBRAINZ_ENABLED"] == "true" and "ND_LASTFM_APIKEY" not in env
+    env = _compose(cartella, "LASTFM_API_KEY=abc\nLASTFM_SEGRETO=def\n")["services"]["navidrome"]["environment"]
+    assert env["ND_LASTFM_APIKEY"] == "abc" and env["ND_LASTFM_SECRET"] == "def"

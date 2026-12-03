@@ -17,10 +17,13 @@ import secrets
 import httpx
 
 from ..impostazioni import Impostazioni
-from ..messaggi import ErroreMediabox, ok
+from ..messaggi import ErroreMediabox, avviso, ok
 from ..rete import attendi, controlla
 
 INDIRIZZO = "http://navidrome:4533"
+# Radio Browser: l'archivio libero e gratuito delle radio su Internet (radio-browser.info)
+RADIO_BROWSER = "https://all.api.radio-browser.info/json/stations/search"
+RADIO_PREDEFINITE = 40
 BASE = "/navidrome"
 CLIENTE = "mediabox"
 
@@ -62,12 +65,83 @@ class Navidrome:
         dati = {"userName": nome, "name": nome, "password": password_casa(nome), "isAdmin": False}
         controlla(self.client.post("/api/user", json=dati), f"creare l'utente \"{nome}\" in Navidrome")
 
-    def scansiona(self, imp: Impostazioni) -> None:
-        """Cerca subito la musica nuova (quella già scaricata compare senza aspettare)."""
+    @staticmethod
+    def _subsonic(imp: Impostazioni) -> dict[str, str]:
         sale = secrets.token_hex(6)
         token = hashlib.md5((imp.password + sale).encode()).hexdigest()  # noqa: S324 — lo chiede l'API Subsonic
-        parametri = {"u": imp.utente, "t": token, "s": sale, "v": "1.16.1", "c": CLIENTE, "f": "json"}
-        controlla(self.client.get("/rest/startScan.view", params=parametri), "avviare la scansione della musica")
+        return {"u": imp.utente, "t": token, "s": sale, "v": "1.16.1", "c": CLIENTE, "f": "json"}
+
+    def scansiona(self, imp: Impostazioni) -> None:
+        """Cerca subito la musica nuova (quella già scaricata compare senza aspettare)."""
+        controlla(self.client.get("/rest/startScan.view", params=self._subsonic(imp)),
+                  "avviare la scansione della musica")
+
+    def radio(self, imp: Impostazioni) -> list[dict]:
+        r = controlla(self.client.get("/rest/getInternetRadioStations.view", params=self._subsonic(imp)),
+                      "leggere le radio di Navidrome")
+        risposta = r.json().get("subsonic-response", {})
+        return (risposta.get("internetRadioStations") or {}).get("internetRadioStation") or []
+
+    def aggiungi_radio(self, imp: Impostazioni, stazione: dict) -> None:
+        parametri = {**self._subsonic(imp), "name": stazione["nome"], "streamUrl": stazione["url"]}
+        if stazione.get("sito"):
+            parametri["homepageUrl"] = stazione["sito"]
+        controlla(self.client.get("/rest/createInternetRadioStation.view", params=parametri),
+                  f"aggiungere la radio {stazione['nome']}")
+
+
+def numero_radio(imp: Impostazioni) -> int:
+    """Quante radio aggiungere (RADIO_INTERNET, 0 = nessuna)."""
+    valore = imp.get("RADIO_INTERNET", str(RADIO_PREDEFINITE)).strip().lower()
+    if valore in {"no", "off", "false"}:
+        return 0
+    if valore in {"si", "sì", "yes", "on", "true"}:
+        return RADIO_PREDEFINITE
+    try:
+        return max(0, min(200, int(valore)))
+    except ValueError:
+        return RADIO_PREDEFINITE
+
+
+def scegli_radio(stazioni: list[dict], quante: int) -> list[dict]:
+    """Dalle stazioni di Radio Browser: funzionanti, senza doppioni (stesso nome o stesso flusso),
+    nell'ordine in cui arrivano (le più votate prima)."""
+    scelte: list[dict] = []
+    nomi: set[str] = set()
+    flussi: set[str] = set()
+    for s in stazioni:
+        nome = " ".join(str(s.get("name") or "").split())
+        url = str(s.get("url_resolved") or s.get("url") or "").strip()
+        if not nome or not url.startswith(("http://", "https://")) or not s.get("lastcheckok", 1):
+            continue
+        if nome.casefold() in nomi or url in flussi:
+            continue
+        nomi.add(nome.casefold())
+        flussi.add(url)
+        scelte.append({"nome": nome[:80], "url": url, "sito": str(s.get("homepage") or "").strip()})
+        if len(scelte) >= quante:
+            break
+    return scelte
+
+
+def radio_piu_ascoltate(paese: str, quante: int) -> list[dict]:
+    parametri = {"countrycode": paese.upper(), "order": "votes", "reverse": "true", "hidebroken": "true",
+                 "limit": str(quante * 2)}
+    r = httpx.get(RADIO_BROWSER, params=parametri, headers={"User-Agent": "mediabox/1.0"},
+                  timeout=30, follow_redirects=True)
+    return scegli_radio(controlla(r, "leggere le radio da Radio Browser").json(), quante)
+
+
+def aggiungi_radio(nd: Navidrome, imp: Impostazioni) -> int:
+    """Le radio più ascoltate del paese, nelle app della musica. Solo la prima volta (quando
+    Navidrome non ha ancora radio): quelle che togli o aggiungi tu dopo restano come le lasci."""
+    quante = numero_radio(imp)
+    if not quante or nd.radio(imp):
+        return 0
+    nuove = radio_piu_ascoltate(imp.get("PAESE", "IT"), quante)
+    for stazione in nuove:
+        nd.aggiungi_radio(imp, stazione)
+    return len(nuove)
 
 
 def indirizzo_app(imp: Impostazioni) -> str:
@@ -90,6 +164,12 @@ def configura(imp: Impostazioni, esito) -> None:
 
     nd.scansiona(imp)
     ok("Scansione della musica avviata: gli album in media/musica compaiono in pochi minuti")
+    try:
+        aggiunte = aggiungi_radio(nd, imp)
+        if aggiunte:
+            ok(f"{aggiunte} radio aggiunte (le più ascoltate, da Radio Browser): sono in \"Radio\" nelle app")
+    except (ErroreMediabox, httpx.HTTPError) as exc:
+        avviso(f"Radio non aggiunte: {getattr(exc, 'cosa', exc)}. Riprovo al prossimo \"mediabox configura\".")
     esito.nota(
         f"Musica sul telefono: installa Amperfy (iPhone) o Symfonium (Android) e scrivi come server "
         f"{indirizzo_app(imp)}, con il tuo utente e la tua password."

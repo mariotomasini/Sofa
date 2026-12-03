@@ -138,6 +138,8 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
             "La password di amministrazione contiene virgolette doppie o la barra \\.",
             "Scegli una password senza questi due caratteri e rilancia l'installer.",
         )
+    if imp.vpn:
+        controlla_vpn(imp)
     valori["MEDIA_DIR"] = normalizza_percorso(imp.obbligatorio("MEDIA_DIR"))
     valori.update(
         vaapi=imp.vaapi,
@@ -153,6 +155,9 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         foto_copia=normalizza_percorso(imp.foto_copia) if imp.foto_copia else "",
         bazarr=imp.bazarr,
         flaresolverr=imp.flaresolverr,
+        unpackerr=imp.unpackerr,
+        vpn=imp.vpn,
+        vpn_tipo=imp.vpn_tipo,
         beszel=imp.beszel,
         tgarr=imp.tgarr,
         tailscale=imp.tailscale_docker,
@@ -164,6 +169,27 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         porta_principale=porta_nell_indirizzo(imp.get("HTTP_PORT", "80")),
     )
     return valori
+
+
+def controlla_vpn(imp: Impostazioni) -> None:
+    """Con WITH_VPN=si servono il fornitore e le credenziali: senza, qBittorrent resterebbe senza rete."""
+    if not imp.get("VPN_FORNITORE"):
+        raise ErroreMediabox(
+            "La VPN per i torrent è accesa (WITH_VPN=si) ma manca VPN_FORNITORE nel file .env.",
+            "Scrivi il nome del tuo fornitore (es. mullvad, protonvpn, airvpn, nordvpn, surfshark) "
+            "oppure metti WITH_VPN=no.",
+        )
+    if imp.vpn_tipo == "wireguard":
+        mancanti = [k for k in ("VPN_WIREGUARD_CHIAVE", "VPN_WIREGUARD_INDIRIZZI") if not imp.get(k)]
+        dove = "nel file di configurazione WireGuard del tuo fornitore (PrivateKey e Address)"
+    else:
+        mancanti = [k for k in ("VPN_UTENTE", "VPN_PASSWORD") if not imp.get(k)]
+        dove = "nella pagina del tuo account del fornitore (credenziali OpenVPN)"
+    if mancanti:
+        raise ErroreMediabox(
+            "Per la VPN dei torrent manca " + " e ".join(mancanti) + " nel file .env.",
+            f"Li trovi {dove}. Oppure metti WITH_VPN=no.",
+        )
 
 
 def porta_nell_indirizzo(porta: str) -> str:

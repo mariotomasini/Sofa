@@ -28,6 +28,8 @@ MEMORIA_MB = {
     "WITH_SONOS": 30,
     "WITH_IMMICH": 2000,
     "WITH_TGARR": 600,
+    "WITH_UNPACKERR": 30,
+    "WITH_VPN": 40,
 }
 # Quelli che la modalità leggera spegne (Serie TV e Anime restano come li hai scelti)
 DA_SPEGNERE = {

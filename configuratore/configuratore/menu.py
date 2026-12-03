@@ -24,6 +24,7 @@ VOCI = [
     ("WITH_LIDARR", "Musica con Lidarr (scarica e ordina per artista e album)", "LIDARR_API_KEY"),
     ("WITH_BAZARR", "Sottotitoli automatici (Bazarr)", ""),
     ("WITH_TGARR", "Telegram come fonte di download (tgarr: canali e gruppi del tuo account)", ""),
+    ("WITH_UNPACKERR", "Unpackerr (estrae da solo le release compresse in .rar)", ""),
     ("WITH_FLARESOLVERR", "FlareSolverr (aiuta gli indexer protetti da Cloudflare)", ""),
     ("WITH_BESZEL", "Beszel (grafici di processore, memoria, dischi e temperatura, con avvisi)", ""),
     ("AGGIORNAMENTI_AUTOMATICI", "Aggiornamenti automatici di mediabox quando esce una nuova versione", ""),
@@ -37,6 +38,7 @@ PREDEFINITI = {
     "WITH_SOULSEEK": "si", "WITH_SONOS": "no",
     "WITH_BAZARR": "si",
     "WITH_TGARR": "si",
+    "WITH_UNPACKERR": "si",
     "WITH_FLARESOLVERR": "si", "WITH_BESZEL": "no", "AGGIORNAMENTI_AUTOMATICI": "si",
 }
 

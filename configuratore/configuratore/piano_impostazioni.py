@@ -28,6 +28,9 @@ SERVIZI: dict[str, tuple[str, ...]] = {
     "WITH_ANIME": ("sonarr", "jellyfin"),
     "WITH_LIDARR": ("lidarr", "prowlarr", "jellyfin"),
     "WITH_NAVIDROME": ("navidrome",),
+    "RADIO_INTERNET": ("navidrome",),
+    "LASTFM_API_KEY": (),  # solo nelle variabili di Navidrome: lo ricrea Docker
+    "LASTFM_SEGRETO": (),
     "WITH_SONOS": (),  # tutto con le variabili: basta ricrearlo, lo fa Docker
     "SONOS_UTENTE": (),
     "SONOS_PASSWORD": (),
@@ -39,6 +42,15 @@ SERVIZI: dict[str, tuple[str, ...]] = {
     "WITH_BAZARR": ("bazarr",),
     "WITH_TGARR": ("tgarr", "prowlarr"),
     "WITH_FLARESOLVERR": ("prowlarr",),
+    "WITH_VPN": (),  # cambia solo la rete di qBittorrent: lo ricrea Docker
+    "VPN_FORNITORE": (),
+    "VPN_TIPO": (),
+    "VPN_WIREGUARD_CHIAVE": (),
+    "VPN_WIREGUARD_INDIRIZZI": (),
+    "VPN_UTENTE": (),
+    "VPN_PASSWORD": (),
+    "VPN_PAESI": (),
+    "WITH_UNPACKERR": (),  # tutto con le variabili: basta ricrearlo, lo fa Docker
     "WITH_BESZEL": ("beszel",),
     "LINGUE_AUDIO": ("radarr", "sonarr"),
     "DIMENSIONE_MAX_GB": ("radarr", "sonarr"),
@@ -48,6 +60,9 @@ SERVIZI: dict[str, tuple[str, ...]] = {
     "TG_PHONE": ("tgarr",),
     "NTFY_TOPIC": ("beszel",),
     "UTENTI_CASA": ("jellyfin", "navidrome", "immich"),
+    "JELLYFIN_PLUGIN": ("jellyfin",),
+    "TV_INTERNET": ("jellyfin",),
+    "EPG_XMLTV_URL": ("jellyfin",),
     # solo nelle variabili dei servizi (Cerca e altri): basta ricrearli, lo fa Docker
     "TMDB_API_KEY": (),
     "MEDIA_DIR": (),

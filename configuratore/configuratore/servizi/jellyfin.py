@@ -354,8 +354,70 @@ def installa_intro_skipper(jf: Jellyfin, imp: Impostazioni) -> bool:
     return True
 
 
+# Plugin del catalogo ufficiale di Jellyfin che mediabox installa (JELLYFIN_PLUGIN nel file .env)
+PLUGIN_PREDEFINITI = "Trakt,Fanart"
+# cosa fanno, per il riepilogo
+DESCRIZIONE_PLUGIN = {
+    "trakt": "Trakt (segna su trakt.tv cosa guardi; ogni persona lo collega dal suo profilo Jellyfin)",
+    "fanart": "Fanart (loghi, sfondi e copertine più belle da fanart.tv)",
+    "anilist": "AniList (titoli, trame e voti degli anime)",
+}
+
+
+def plugin_scelti(imp: Impostazioni) -> list[str]:
+    """I plugin del catalogo ufficiale da installare. AniList arriva da solo con gli anime."""
+    scelti = [n.strip() for n in imp.get("JELLYFIN_PLUGIN", PLUGIN_PREDEFINITI).split(",") if n.strip()]
+    if imp.anime:
+        scelti.append("AniList")
+    return list({n.lower(): n for n in scelti}.values())
+
+
+def installa_plugin(jf: Jellyfin, nomi: list[str]) -> list[str]:
+    """Installa dal catalogo di Jellyfin i plugin che mancano. Restituisce quelli installati adesso
+    (se l'elenco non è vuoto serve un riavvio di Jellyfin)."""
+    if not nomi:
+        return []
+    presenti = {p.get("Name", "").lower() for p in jf.get("/Plugins", "leggere i plugin").json()}
+    mancanti = [n for n in nomi if n.lower() not in presenti]
+    if not mancanti:
+        info("Plugin già installati: " + ", ".join(nomi))
+        return []
+    try:
+        pacchetti = {p.get("name", "").lower(): p
+                     for p in jf.get("/Packages", "leggere il catalogo dei plugin", timeout=120).json()}
+    except ErroreMediabox:
+        pacchetti = {}
+    installati = []
+    for nome in mancanti:
+        pacchetto = pacchetti.get(nome.lower())
+        if not pacchetto:
+            avviso(f"Il plugin \"{nome}\" non è nel catalogo di Jellyfin (o manca Internet): saltato.")
+            continue
+        jf.post(f"/Packages/Installed/{pacchetto['name']}", f"installare il plugin {nome}",
+                params={"assemblyGuid": pacchetto.get("guid", "")})
+        installati.append(pacchetto["name"])
+    if installati:
+        ok("Plugin installati: " + ", ".join(installati))
+    return installati
+
+
+# Canali italiani gratuiti in chiaro trasmessi anche su Internet (Rai, Mediaset, locali…),
+# dall'elenco pubblico di iptv-org: solo flussi pubblicati dalle emittenti stesse.
+TV_INTERNET_PREDEFINITA = "https://iptv-org.github.io/iptv/countries/{paese}.m3u"
+
+
+def indirizzo_tv_internet(imp: Impostazioni) -> str:
+    """L'elenco dei canali (TV_INTERNET=si, oppure l'indirizzo di un altro elenco M3U; "no" = spenta)."""
+    valore = imp.get("TV_INTERNET", "si").strip()
+    if valore.lower() in {"no", "0", "false", "off", ""}:
+        return ""
+    if valore.lower().startswith(("http://", "https://")):
+        return valore
+    return TV_INTERNET_PREDEFINITA.format(paese=imp.get("PAESE", "IT").strip().lower() or "it")
+
+
 def imposta_tv(jf: Jellyfin, imp: Impostazioni, esito) -> None:
-    """Collega a Jellyfin l'HDHomeRun e/o TVHeadend, se presenti."""
+    """Collega a Jellyfin l'HDHomeRun, TVHeadend e i canali gratuiti su Internet, se presenti."""
     conf = jf.get("/System/Configuration/livetv", "leggere la TV in diretta").json()
     conf.update({
         "RecordingPath": "/data/registrazioni",
@@ -419,7 +481,22 @@ def imposta_tv(jf: Jellyfin, imp: Impostazioni, esito) -> None:
             "TVHeadend",
         )
         aggiungi_guida("http://tvheadend:9981/tv/xmltv/channels", "TVHeadend")
-    if imp.hdhomerun or imp.dvb:
+    tv_internet = indirizzo_tv_internet(imp)
+    if tv_internet:
+        aggiungi_tuner(
+            {
+                "Type": "m3u",
+                "Url": tv_internet,
+                "FriendlyName": "TV gratuita su Internet",
+                "ImportFavoritesOnly": False,
+                "AllowHWTranscoding": True,
+                "TunerCount": 0,
+            },
+            "Canali gratuiti su Internet",
+        )
+        if not imp.hdhomerun and imp.get("EPG_XMLTV_URL"):
+            aggiungi_guida(imp.get("EPG_XMLTV_URL"), "XMLTV")
+    if imp.hdhomerun or imp.dvb or tv_internet:
         try:
             jf.post("/ScheduledTasks/Running/" + _id_task_guida(jf), "aggiornare la guida TV")
         except (ErroreMediabox, StopIteration):
@@ -507,7 +584,7 @@ def configura(imp: Impostazioni, esito) -> None:
             esito.nota("Su Windows Jellyfin usa solo il processore per la transcodifica (limite di Docker Desktop).")
         else:
             esito.nota("Nessuna scheda grafica Intel trovata: la transcodifica usa il processore.")
-    if imp.hdhomerun or imp.dvb:
+    if imp.hdhomerun or imp.dvb or indirizzo_tv_internet(imp):
         imposta_tv(jf, imp, esito)
     chiave = chiave_api(jf)
     collega_radarr(imp, chiave, "radarr")
@@ -515,9 +592,22 @@ def configura(imp: Impostazioni, esito) -> None:
         collega_radarr(imp, chiave, "sonarr")
     if imp.lidarr:
         collega_radarr(imp, chiave, "lidarr")
+    riavvio = False
     try:
-        if installa_intro_skipper(jf, imp):
-            jf.riavvia()
+        riavvio = installa_intro_skipper(jf, imp)
     except ErroreMediabox as exc:
         avviso(f"Intro Skipper non installato: {exc.cosa}")
         esito.da_fare("Installa il plugin Intro Skipper da Jellyfin → Pannello di controllo → Plugin.")
+    try:
+        nuovi = installa_plugin(jf, plugin_scelti(imp))
+    except ErroreMediabox as exc:
+        avviso(f"Plugin di Jellyfin non installati: {exc.cosa}")
+        nuovi = []
+    for nome in nuovi:
+        if nome.lower() in DESCRIZIONE_PLUGIN:
+            esito.nota("Jellyfin: " + DESCRIZIONE_PLUGIN[nome.lower()])
+    if any(n.lower() == "trakt" for n in nuovi):
+        esito.da_fare("Trakt: ognuno apre Jellyfin → Pannello di controllo → Plugin → Trakt, sceglie il suo "
+                      "utente e preme \"Autorizza\" (serve un account gratuito su trakt.tv).")
+    if riavvio or nuovi:
+        jf.riavvia()

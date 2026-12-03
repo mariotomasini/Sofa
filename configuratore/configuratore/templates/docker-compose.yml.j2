@@ -157,9 +157,17 @@ services:
       <<: *utente
       WEBUI_PORT: "8080"
       TORRENTING_PORT: "{{ TORRENT_PORT }}"
+{%- if vpn %}
+    # tutto il traffico passa dalla VPN (Gluetun): se la VPN cade, qBittorrent resta senza rete
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+{%- else %}
     ports:
       - "{{ TORRENT_PORT }}:{{ TORRENT_PORT }}"
       - "{{ TORRENT_PORT }}:{{ TORRENT_PORT }}/udp"
+{%- endif %}
     volumes:
       - qbittorrent_config:/config
       - {{ cartella_media("", "/data") }}
@@ -169,6 +177,43 @@ services:
       <<: *controllo
       test: ["CMD", "curl", "-fsS", "-m", "10", "-o", "/dev/null", "http://localhost:8080/"]
       start_period: 120s
+
+{%- if vpn %}
+
+  # VPN per i torrent (Gluetun). qBittorrent usa la sua rete: esce solo dalla VPN e, se la VPN
+  # cade, non esce proprio (il firewall di Gluetun blocca tutto il resto). Gli altri servizi
+  # lo trovano sempre come "qbittorrent" (il nome è qui sotto, in aliases).
+  gluetun:
+    image: "{{ IMG_GLUETUN }}"
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TZ: "{{ TZ }}"
+      VPN_SERVICE_PROVIDER: "{{ VPN_FORNITORE }}"
+      VPN_TYPE: "{{ vpn_tipo }}"
+{%- if vpn_tipo == "wireguard" %}
+      WIREGUARD_PRIVATE_KEY: "{{ VPN_WIREGUARD_CHIAVE }}"
+      WIREGUARD_ADDRESSES: "{{ VPN_WIREGUARD_INDIRIZZI }}"
+{%- else %}
+      OPENVPN_USER: "{{ VPN_UTENTE }}"
+      OPENVPN_PASSWORD: "{{ VPN_PASSWORD }}"
+{%- endif %}
+{%- if VPN_PAESI %}
+      SERVER_COUNTRIES: "{{ VPN_PAESI }}"
+{%- endif %}
+      # la pagina di qBittorrent resta raggiungibile dagli altri servizi (rete interna di Docker)
+      FIREWALL_INPUT_PORTS: "8080"
+      # l'elenco dei server della VPN si aggiorna da solo una volta al giorno
+      UPDATER_PERIOD: 24h
+    networks:
+      default:
+        aliases:
+          - qbittorrent
+    # il controllo di salute è già nell'immagine: se la VPN non risponde, il custode la riavvia
+    labels: *custodito
+{%- endif %}
 
   radarr:
     image: "{{ IMG_RADARR }}"
@@ -329,6 +374,15 @@ services:
       # se la cartella non avvisa dei file nuovi (es. dischi di Windows), ricontrolla ogni ora
       ND_SCANNER_SCHEDULE: "@every 1h"
       ND_ENABLEINSIGHTSCOLLECTOR: "false"
+      # ognuno può registrare quello che ascolta su ListenBrainz (gratis, senza chiavi) e, con la
+      # chiave di LASTFM_API_KEY, su Last.fm: si collega dalle impostazioni personali di Navidrome
+      ND_LISTENBRAINZ_ENABLED: "true"
+{%- if LASTFM_API_KEY %}
+      ND_LASTFM_ENABLED: "true"
+      ND_LASTFM_APIKEY: "{{ LASTFM_API_KEY }}"
+      ND_LASTFM_SECRET: "{{ LASTFM_SEGRETO }}"
+      ND_LASTFM_LANGUAGE: "{{ LINGUA | default('it') }}"
+{%- endif %}
       ND_LOGLEVEL: warn
     volumes:
       - navidrome_dati:/data
@@ -547,6 +601,34 @@ services:
       <<: *controllo
       test: ["CMD", "curl", "-fsS", "-m", "10", "-o", "/dev/null", "http://localhost:8191/health"]
       start_period: 120s
+{%- endif %}
+{%- if unpackerr %}
+
+  # Estrae le release compresse (.rar, .zip, .7z) nella cartella dei download, così Radarr{% if sonarr %},
+  # Sonarr{% endif %}{% if lidarr %}, Lidarr{% endif %} le importano. Dopo l'importazione toglie i file estratti
+  # (l'originale resta finché il torrent lo usa). Nessuna interfaccia, pochi MB di memoria.
+  unpackerr:
+    image: "{{ IMG_UNPACKERR }}"
+    restart: unless-stopped
+    user: "{{ PUID }}:{{ PGID }}"
+    environment:
+      TZ: "{{ TZ }}"
+      UN_RADARR_0_URL: http://radarr:7878/radarr
+      UN_RADARR_0_API_KEY: "{{ RADARR_API_KEY }}"
+      UN_RADARR_0_PATHS_0: /data/downloads
+{%- if sonarr %}
+      UN_SONARR_0_URL: http://sonarr:8989/sonarr
+      UN_SONARR_0_API_KEY: "{{ SONARR_API_KEY }}"
+      UN_SONARR_0_PATHS_0: /data/downloads
+{%- endif %}
+{%- if lidarr %}
+      UN_LIDARR_0_URL: http://lidarr:8686/lidarr
+      UN_LIDARR_0_API_KEY: "{{ LIDARR_API_KEY }}"
+      UN_LIDARR_0_PATHS_0: /data/downloads
+{%- endif %}
+    volumes:
+      - {{ cartella_media("/downloads", "/data/downloads") }}
+    cpu_shares: *sottofondo
 {%- endif %}
 {%- if beszel %}
 
