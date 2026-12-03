@@ -126,3 +126,19 @@ def test_senza_un_utente_di_casa_non_si_scarica_niente():
     r = client.get("/subsonic/rest/star", params={**AUTH, "f": "json", "id": "dzt-5"}).json()
     assert r["subsonic-response"]["status"] == "failed"
     assert not scaricati
+
+
+def test_download_dall_app_scarica_a_casa_e_non_salva_l_anteprima():
+    client, _, scaricati = prepara()
+    for _ in range(3):  # l'app riprova: a casa parte una volta sola
+        r = client.get("/subsonic/rest/download", params={**AUTH, "f": "json", "id": "dzt-5"})
+        assert r.headers["content-type"].startswith("application/json")  # niente mp3 da salvare
+        assert r.json()["subsonic-response"]["error"]["code"] == 70
+    client.get("/subsonic/rest/download", params={**AUTH, "f": "json", "id": "dza-77"})
+    assert scaricati == [("brano", 5), ("album", 77)]
+
+
+def test_download_dall_app_senza_utente_di_casa_non_parte():
+    client, _, scaricati = prepara(utente_valido=False)
+    client.get("/subsonic/rest/download", params={**AUTH, "f": "json", "id": "dzt-5"})
+    assert not scaricati
