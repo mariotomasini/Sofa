@@ -231,7 +231,7 @@ I consigli, "Continua a guardare" e le piattaforme scelte sono di chi sta guarda
 1. Scrivi il titolo e premi **Cerca**.
 2. Scegli il film giusto dalle locandine.
 3. Nella scheda del film premi **Scarica**: mediabox sceglie da solo la versione migliore (prima in italiano), la scarica e la mette in Jellyfin con i sottotitoli. Il tasto lascia il posto allo stato: cerco, in coda, in download con la pellicola che avanza, pronto. Nella stessa scheda ci sono **Trailer** e, con la chiave TMDB, **Avvisami se diventa gratis**.
-4. Segui l'avanzamento nella pagina **Download**: in cima c'è quello che sta scaricando adesso e la velocità di tutti i download insieme, dal vivo; sotto, una locandina per ogni film o serie con il suo stato. Tocca una locandina per vedere i singoli file. A download finito mediabox passa il film a Radarr, che lo rinomina e lo mette nella libreria **Film** di Jellyfin con la locandina. Lo stato diventa **"Pronto in Jellyfin"**.
+4. Segui l'avanzamento nella pagina **Download**: in cima c'è quello che sta scaricando adesso e la velocità di tutti i download insieme, dal vivo; sotto, una locandina per ogni film o serie con il suo stato. Tocca una locandina per vedere i singoli file. A download finito mediabox passa il film a Radarr, che lo rinomina e lo mette nella libreria **Film** di Jellyfin con la locandina. Lo stato diventa **"Pronto in Jellyfin"** e dopo un quarto d'ora la locandina sparisce dalla pagina Download (il film resta in Jellyfin e tra gli ultimi scaricati della home). Il tasto **‹ Indietro** in alto ti riporta alla pagina da cui eri arrivato, e la locandina aperta resta aperta quando torni a Download.
 
 ### Cercare direttamente da Jellyfin
 
@@ -387,7 +387,7 @@ Come funziona quando premi *Scarica*:
 1. Cerca chiede a Soulseek chi ha quel brano (o la cartella di quell'album, con circa il numero giusto di brani) e sceglie l'utente migliore: posto libero, coda corta, connessione veloce, MP3 di buona qualità o FLAC. Le versioni *live*, *remix* e simili si scartano, a meno che non le cerchi tu;
 2. per un brano si scarica solo quel file, non l'album intero. Se però il brano da solo non si trova (capita spesso: il file ha un nome strano), Cerca cerca la **cartella del suo album** e, se dentro c'è proprio quel brano, scarica **l'album intero**: le cartelle degli album si trovano molto più facilmente dei singoli file. A download finito la pagina Download te lo dice. I file arrivano in `downloads/soulseek` e, finiti, Cerca li sposta in `media/musica/Artista/Album/`, dove li trovano Jellyfin e Navidrome;
 3. se quell'utente non manda niente per mezz'ora, o il download si interrompe, Cerca prova da solo **un altro utente** (fino a tre), e poi gli **indexer di Prowlarr**, come prima. Nella pagina Download vedi da chi arriva e a che posto sei in coda;
-4. se non c'è nemmeno sugli indexer, le ultime fonti sono **YouTube** e **SoundCloud** (vedi sotto).
+4. se non c'è nemmeno sugli indexer, le ultime fonti sono **YouTube** e **SoundCloud** (vedi sotto). Anche un torrent trovato che però non scarica niente per mezz'ora (nessuno lo condivide) si toglie, e il brano o l'album si prende da YouTube o SoundCloud.
 
 Da sapere (se non ti va bene, spegnilo dalle impostazioni):
 
@@ -424,6 +424,12 @@ Nell'app scegli **Subsonic** o **Navidrome** se te lo chiede, poi scrivi:
 
 - **Server**: `http://mediabox.local/navidrome` (fuori casa: l'indirizzo Tailscale, es. `http://100.x.y.z/navidrome`);
 - **Utente e password**: `admin` con la password di mediabox. Ogni persona di casa (*Utenti di casa* nelle impostazioni) ha anche il suo utente, con il suo nome e, come password, il nome in minuscolo (es. `Anna` / `anna`): così ognuno ha i suoi preferiti e le sue playlist. La password si cambia da Navidrome (in alto a destra → *Personale*).
+
+#### Cercare e scaricare dall'app quello che a casa non c'è
+
+Nelle app (Amperfy, Arpeggi, play:Sub, Symfonium…) la **ricerca** mostra anche quello che a casa non c'è ancora: brani, album e artisti presi da Deezer, con **⤓** davanti al nome. Solo quello che c'entra davvero (tutte le parole cercate nel nome dell'artista, del brano o dell'album) e poco: al massimo 5 brani, 3 album e 2 artisti. In fondo agli album c'è **⤓ Altri risultati per «…»**: aprila per vedere tutti gli altri brani che Deezer trova, anche quelli meno precisi. Li apri come gli altri e, toccando play, senti i **30 secondi di anteprima**. Per scaricarli metti il **cuore** (preferito): un brano o un album parte come col tasto *Scarica* di Cerca (Soulseek, poi torrent, poi YouTube e SoundCloud) e lo segui nella pagina **Download**; il cuore su un artista lo **segue** con Lidarr (tutti i suoi album ed EP), se Lidarr è acceso. Quando il download finisce il brano compare nell'app senza **⤓**, pronto anche offline.
+
+Funziona solo con un utente di casa (lo stesso con cui accedi all'app). Le app che tengono una copia della libreria sul telefono mostrano i risultati **⤓** solo nella ricerca, non nell'elenco degli artisti e degli album.
 
 #### Scoperte per te: musica nuova, già scaricata
 
@@ -471,7 +477,7 @@ Nella pagina **Musica** di Cerca trovi:
 
 - **Per te**: artisti simili a quelli che ascolti di più in Jellyfin. Più un artista è simile a vari tuoi preferiti, più sale in classifica; quelli che hai già non compaiono.
 - **Di tendenza questa settimana**: gli artisti più ascoltati nel mondo.
-- con Lidarr attivo, il pulsante **Aggiungi**: Lidarr scarica l'ultimo album dell'artista, e il resto lo scegli tu in Lidarr.
+- con Lidarr attivo, il pulsante **Segui** (nella pagina dell'artista o di un suo album): Lidarr scarica **tutti i suoi album ed EP**, e quelli che usciranno. Solo i dischi dove è lui l'artista: niente raccolte, colonne sonore, live, remix o dischi di altri dove compare solo in un "ft." (in Lidarr è il profilo *Solo i suoi dischi*). Se lo seguivi già (prima si scaricava solo l'ultimo album), premi di nuovo **Segui**: arrivano anche gli altri.
 
 ![Pagina Musica](docs/cerca-musica.png)
 
@@ -704,6 +710,8 @@ Su Linux **Tailscale** (una rete privata gratuita) si installa e si aggiorna da 
 3. apri l'indirizzo `http://100.x.x.x` che la pagina mostra. Nell'app Jellyfin usa `http://100.x.x.x/jellyfin`.
 
 Su login.tailscale.com, in *Machines*, scegli "Disable key expiry" per mediabox: così l'accesso non scade.
+
+**`http://mediabox.local` anche fuori casa.** mediabox fa già la sua parte da solo: appena Tailscale si collega, sul PC parte un piccolo DNS che risponde a `mediabox.local` con l'indirizzo Tailscale (100.x.x.x), e si aggiorna se l'indirizzo cambia. Resta da dirlo a Tailscale, una volta sola: su login.tailscale.com → **DNS** → *Nameservers* → **Add nameserver** → *Custom*, scrivi l'indirizzo 100.x.x.x di mediabox, attiva **Restrict to domain** e scrivi `mediabox.local`. Da quel momento sul telefono collegato a Tailscale `http://mediabox.local` funziona ovunque, anche nell'app Jellyfin (`http://mediabox.local/jellyfin`).
 
 Dal terminale fa lo stesso `mediabox remote`, che mostra il link per accedere. Su Windows `mediabox remote` installa Tailscale; poi si accede dall'icona di Tailscale vicino all'orologio.
 

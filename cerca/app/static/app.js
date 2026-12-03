@@ -3,6 +3,54 @@
 
 const BASE = window.BASE || "";
 
+// --- "‹ Indietro": la strada fatta, ricordata dalla pagina stessa -----------------------
+// Prima si tornava indietro solo se il browser diceva da dove si arrivava (document.referrer):
+// nell'app sul telefono spesso non lo dice, e "Indietro" portava alla home (dalla Musica sempre
+// alla pagina iniziale della Musica). Ora ogni pagina aperta si segna in una pila che vale per
+// la scheda del browser (sessionStorage): Indietro torna davvero alla pagina di prima.
+const PILA = "cerca:strada", TORNO = "cerca:torno";
+const FUORI_STRADA = /^\/(chi-guarda|esci|accesso)/;  // pagine di passaggio: non ci si torna
+
+function qui() { return location.pathname + location.search; }
+function leggiStrada() {
+  try { return JSON.parse(sessionStorage.getItem(PILA) || "[]"); } catch (e) { return []; }
+}
+function salvaStrada(pila) {
+  try { sessionStorage.setItem(PILA, JSON.stringify(pila.slice(-40))); } catch (e) { /* senza memoria */ }
+}
+
+// pageshow vale anche per le pagine riprese dalla memoria del browser (tasto indietro del telefono)
+window.addEventListener("pageshow", (ev) => {
+  const pagina = qui();
+  if (FUORI_STRADA.test(location.pathname.slice(BASE.length))) return;
+  const pila = leggiStrada();
+  let torno = null;
+  try { torno = sessionStorage.getItem(TORNO); sessionStorage.removeItem(TORNO); } catch (e) { /* senza memoria */ }
+  const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
+  const indietro = torno === pagina || ev.persisted || nav.type === "back_forward";
+  if (pila[pila.length - 1] === pagina) return;  // ricaricata
+  const dove = pila.lastIndexOf(pagina);
+  if (indietro && dove !== -1) pila.length = dove + 1;  // tornati a una pagina della strada
+  else pila.push(pagina);
+  salvaStrada(pila);
+});
+
+// Il tasto "‹ Indietro" (base.html): false = ci pensa lui; true = vale il link (la pagina iniziale)
+function tornaIndietro() {
+  const pila = leggiStrada();
+  const pagina = qui();
+  while (pila.length && pila[pila.length - 1] === pagina) pila.pop();
+  const prima = pila[pila.length - 1];
+  if (!prima) return true;
+  try { sessionStorage.setItem(TORNO, prima); } catch (e) { /* senza memoria */ }
+  let daDove = "";
+  try { const r = new URL(document.referrer); if (r.host === location.host) daDove = r.pathname + r.search; } catch (e) { /* nessuno */ }
+  // se il browser sa che la pagina di prima è quella, si torna con lui (riprende scorrimento e stato)
+  if (daDove === prima && history.length > 1) history.back();
+  else location.replace(prima);
+  return false;
+}
+
 // --- utilità -------------------------------------------------------------
 function esc(testo) {
   return String(testo ?? "").replace(/[&<>"']/g, (c) => ({
@@ -721,18 +769,46 @@ function avviaPaginaDownload() {
       document.getElementById("cerca-ora").parentElement.hidden = !gruppi.length;
       disegnaOra();
       disegnaRiassunto();
+      if (schedaDaRiaprire) {  // si torna a Download con una scheda aperta: la si riapre (se c'è ancora)
+        const chiave = schedaDaRiaprire;
+        schedaDaRiaprire = "";
+        if (gruppi.some((g) => g.chiave === chiave)) apriDettaglio(chiave, false);
+        else history.replaceState(null, "", location.pathname + location.search);
+      }
       if (dettaglio.open) disegnaDettaglio();
     } catch (e) { if (!gruppi.length) griglia.innerHTML = htmlErrore(e); }
   }
 
-  griglia.addEventListener("click", (ev) => {
-    const b = ev.target.closest("button[data-gruppo]");
-    if (!b) return;
-    dettaglio.dataset.gruppo = b.dataset.gruppo;
+  // La scheda aperta sta nell'indirizzo (#scheda=…): il tasto indietro del telefono la chiude
+  // invece di uscire dalla pagina, e tornando a Download (da un'altra pagina) la si ritrova aperta.
+  const SCHEDA = "#scheda=";
+  const schedaInIndirizzo = () => (location.hash.startsWith(SCHEDA)
+    ? decodeURIComponent(location.hash.slice(SCHEDA.length)) : "");
+  function apriDettaglio(chiave, segna = true) {
+    dettaglio.dataset.gruppo = chiave;
     dettaglio._vuoto = false;
     clearTimeout(dettaglio._chiudi);
     disegnaDettaglio();
-    dettaglio.showModal();
+    if (!dettaglio.open) dettaglio.showModal();
+    if (segna && schedaInIndirizzo() !== chiave) history.pushState({ scheda: chiave }, "", SCHEDA + encodeURIComponent(chiave));
+  }
+  dettaglio.addEventListener("close", () => {
+    // chiusa con la X, con Chiudi o con Esc: si toglie anche dall'indirizzo
+    if (!schedaInIndirizzo()) return;
+    if (history.state && history.state.scheda) history.back();
+    else history.replaceState(null, "", location.pathname + location.search);
+  });
+  window.addEventListener("popstate", () => {
+    const chiave = schedaInIndirizzo();
+    if (!chiave) { if (dettaglio.open) dettaglio.close(); return; }
+    if (gruppi.some((g) => g.chiave === chiave)) apriDettaglio(chiave, false);
+  });
+  let schedaDaRiaprire = schedaInIndirizzo();
+
+  griglia.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-gruppo]");
+    if (!b) return;
+    apriDettaglio(b.dataset.gruppo);
   });
   document.getElementById("dettaglio-chiudi").addEventListener("click", () => dettaglio.close());
   document.getElementById("dettaglio-x").addEventListener("click", () => dettaglio.close());

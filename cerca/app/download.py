@@ -39,6 +39,8 @@ CONTEMPORANEI = {"animeunity": 2, "animeworld": 2, "streamingcommunity": 2}
 BLOCCO_SCRITTURA = 1024 * 1024
 MAX_TENTATIVI = 5  # interruzioni di fila senza nessun byte in più, poi "errore"
 CAMBIO_SITO = 2  # dopo quante interruzioni di fila si prova il sito di riserva
+# un torrent di musica che non avanza da tanto (nessuno lo condivide): si passa a YouTube e SoundCloud
+TORRENT_MUSICA_FERMO = 30 * 60
 FFMPEG_FERMO = 180  # secondi senza avanzamento: ffmpeg è bloccato, si riprova
 FFMPEG_TIMEOUT_RETE = 30_000_000  # microsecondi: una lettura di rete ferma fa uscire ffmpeg con un errore
 # Soulseek: chi tiene in coda senza mandare niente per tanto tempo si lascia per un altro utente
@@ -187,6 +189,8 @@ class GestoreDownload:
         self.soulseek = None  # Soulseek (slskd): lo imposta main.py
         # un utente di Soulseek non ha mandato i file: la funzione che cerca un'altra fonte (main.py)
         self.ripiego_musica = None
+        self.musica_senza_torrent = None  # musica_download.senza_torrent (main.py)
+        self._fermi: dict[int, tuple[int, float]] = {}  # download → (byte scaricati, da quando sono quelli)
 
     def _sottofondo(self, coro) -> asyncio.Task:
         """Avvia un compito in sottofondo tenendolo in vita fino alla fine, e ne registra gli errori."""
@@ -660,6 +664,28 @@ class GestoreDownload:
                     return
             await asyncio.sleep(2)
 
+    async def _musica_ferma(self, voce: dict, t: dict, scaricati: int) -> bool:
+        """Un torrent di musica che da mezz'ora non scarica niente (in coda in qBittorrent non conta):
+        si toglie e il brano o l'album si prende da YouTube o SoundCloud. True se è successo."""
+        adesso = time.time()
+        prima, dal = self._fermi.get(voce["id"], (-1, adesso))
+        if scaricati != prima or t.get("state") in ("queuedDL", "pausedDL", "stoppedDL", "checkingDL"):
+            self._fermi[voce["id"]] = (scaricati, adesso)
+            return False
+        if adesso - dal < TORRENT_MUSICA_FERMO or self.musica_senza_torrent is None:
+            return False
+        lavoro = self.musica_senza_torrent(voce)
+        if lavoro is None:
+            return False
+        self._fermi.pop(voce["id"], None)
+        log.info("Torrent di musica fermo, download %s: provo YouTube e SoundCloud", voce["id"])
+        with contextlib.suppress(ErroreServizio):
+            await self.qbit.elimina(t["hash"], con_file=True)
+        self.archivio.aggiorna_download(voce["id"], stato="ricerca", velocita=0, hash="",
+                                        messaggio="Il torrent non scaricava: lo prendo da un'altra fonte.")
+        self.cerca_in_sottofondo(voce["id"], lavoro)
+        return True
+
     async def _adotta_torrent_esterni(self, torrent: list[dict]) -> None:
         """Torrent aggiunti direttamente da qBittorrent nelle categorie di Cerca."""
         for categoria in CATEGORIE_SORVEGLIATE:
@@ -707,7 +733,10 @@ class GestoreDownload:
                 campi.update(stato="completato", percorso=t.get("content_path") or "", velocita=0)
             self.archivio.aggiorna_download(voce["id"], **campi)
             if campi.get("stato") == "completato":
+                self._fermi.pop(voce["id"], None)
                 self._sottofondo(self._passa_a_radarr(voce["id"]))
+            elif voce.get("categoria") == CATEGORIA_MUSICA and await self._musica_ferma(voce, t, campi["scaricati"]):
+                continue
 
     # --- Soulseek ------------------------------------------------------------------
     async def da_soulseek(self, id_download: int, utente: str, file: list[dict], dove: str,

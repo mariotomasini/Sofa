@@ -91,7 +91,16 @@
 	# Navidrome chiede da sé utente e password (anche alle app): niente password di Caddy qui
 	redir /navidrome /navidrome/
 	handle /navidrome/* {
-		reverse_proxy navidrome:4533
+		# le app di musica (Arpeggi, Amperfy…): ricerca, album, artisti, cuore, play e copertine
+		# passano da Cerca, che aggiunge quello che a casa non c'è e lo scarica col cuore
+		@fuori_catalogo path_regexp fuori_catalogo ^/navidrome/rest/(search2|search3|getAlbum|getSong|getArtist|star|unstar|stream|download|getCoverArt)(\.view)?$
+		handle @fuori_catalogo {
+			rewrite * /subsonic/rest/{re.fuori_catalogo.1}?{query}
+			reverse_proxy cerca:8000
+		}
+		handle {
+			reverse_proxy navidrome:4533
+		}
 	}
 {%- endif %}
 {%- if immich %}

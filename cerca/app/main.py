@@ -52,6 +52,7 @@ from .db import Archivio
 from .deezer import Deezer
 from .download import GestoreDownload, e_magnet, nome_cartella, nome_da_magnet
 from .foto_profili import FotoProfili
+from .fuori_catalogo import FuoriCatalogo
 from .gruppi_download import con_coda_qbit, raggruppa
 from .importa_musica import ImportaMusica
 from .jellyfin import Jellyfin
@@ -146,6 +147,8 @@ class Servizi:
         self.scarica_musica = ScaricaMusica(config, self.deezer, self.prowlarr, self.download, self.soulseek,
                                             [YouTube(config), SoundCloud(config)])
         self.download.ripiego_musica = self.scarica_musica.ripiego
+        self.download.musica_senza_torrent = self.scarica_musica.senza_torrent
+        self.fuori_catalogo = FuoriCatalogo(config, client, self.deezer, self.scarica_musica, self.musica)
         self.importa_musica = ImportaMusica(config, self.archivio, client, self.deezer, self.scarica_musica,
                                             self.avvisami.notifica)
         self.scoperte = Scoperte(config, self.archivio, client, self.jellyfin, self.musica, self.deezer,
@@ -981,6 +984,16 @@ async def api_musica_ascolta_nd(request: Request, id_brano: str = FastPath(patte
 async def api_musica_copertina_nd(request: Request, id_copertina: str = FastPath(pattern=ID_NAVIDROME)):
     return await _da_navidrome(request, "getCoverArt", ("content-type", "content-length"),
                                cache="private, max-age=604800", id=id_copertina, size=600)
+
+
+@app.api_route("/subsonic/rest/{metodo}", methods=["GET", "POST"])
+async def subsonic(request: Request, metodo: str = FastPath(pattern=r"^[A-Za-z0-9]{1,40}(\.view)?$")):
+    """Le app di musica (Arpeggi, Amperfy…): Caddy manda qui la ricerca, gli album, il cuore e il play,
+    così anche quello che a casa non c'è si trova e si scarica (fuori_catalogo.py)."""
+    s = servizi(request)
+    if not s.config.navidrome_url:
+        return Response(status_code=404)
+    return await s.fuori_catalogo.gestisci(request, metodo)
 
 
 class SceltaScoperte(BaseModel):

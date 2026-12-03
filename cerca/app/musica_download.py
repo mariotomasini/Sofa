@@ -301,8 +301,12 @@ class ScaricaMusica:
         return artista, titolo, (a.get("release_date") or "")[:4], a.get("cover_medium") or "", int(a.get("nb_tracks") or 0)
 
     async def _scarica_brano(self, id_download: int, artista: str, titolo: str, nome_album: str, copertina: str,
-                             provati: list[str] | None = None, durata: int = 0) -> None:
+                             provati: list[str] | None = None, durata: int = 0, solo_web: bool = False) -> None:
         dove = f"{nome_cartella(artista)}/{nome_cartella(nome_album or titolo)}"
+        if solo_web:  # il torrent era fermo (download.py): restano YouTube e SoundCloud
+            if await self._dal_web(id_download, artista, nome_album, "", [(titolo, durata)], dove, copertina):
+                return
+            raise self._non_trovato(f"\"{titolo}\" di {artista}")
         if await self._soulseek(parole_ricerca(artista, titolo),
                                 lambda r, esclusi: scegli_brano(r, artista, titolo, esclusi),
                                 id_download, dove, provati or []):
@@ -328,9 +332,13 @@ class ScaricaMusica:
 
     async def _scarica_album(self, id_download: int, artista: str, titolo: str, anno: str, copertina: str,
                              brani: int = 0, provati: list[str] | None = None,
-                             tracce: list[tuple[str, int]] | None = None) -> None:
+                             tracce: list[tuple[str, int]] | None = None, solo_web: bool = False) -> None:
         cartella_album = f"{titolo} ({anno})" if anno else titolo
         dove = f"{nome_cartella(artista)}/{nome_cartella(cartella_album)}"
+        if solo_web:
+            if await self._dal_web(id_download, artista, titolo, anno, tracce or [], dove, copertina):
+                return
+            raise self._non_trovato(f"l'album \"{titolo}\" di {artista}")
         if await self._soulseek(parole_ricerca(artista, titolo),
                                 lambda r, esclusi: scegli_album(r, artista, titolo, brani, esclusi),
                                 id_download, dove, provati or []):
@@ -367,7 +375,7 @@ class ScaricaMusica:
                 "messaggio": f"L'album \"{titolo}\" di {artista} è nella pagina Download: lo cerco {self._dove_cerco()} "
                              "e appena finisce lo trovi in Jellyfin, nella Musica."}
 
-    def _lavoro(self, voce: dict, provati: list[str] | None = None):
+    def _lavoro(self, voce: dict, provati: list[str] | None = None, solo_web: bool = False):
         """La ricerca da rifare per una voce (None se non è un brano o un album di Deezer)."""
         origine = (voce.get("url") or "").split(":")
         if len(origine) != 3 or origine[0] != "deezer" or not origine[2].isdigit():
@@ -378,11 +386,11 @@ class ScaricaMusica:
             if origine[1] == "album":
                 artista, titolo, anno, copertina, brani = await self._dati_album(id_deezer)
                 await self._scarica_album(id_download, artista, titolo, anno, copertina, brani, provati,
-                                          await self._tracce_album(id_deezer))
+                                          await self._tracce_album(id_deezer), solo_web=solo_web)
             else:
                 artista, titolo, nome_album, copertina = await self._dati_brano(id_deezer)
                 await self._scarica_brano(id_download, artista, titolo, nome_album, copertina, provati,
-                                          await self._durata_brano(id_deezer))
+                                          await self._durata_brano(id_deezer), solo_web=solo_web)
 
         return lavoro()
 
@@ -397,6 +405,11 @@ class ScaricaMusica:
         self.download.archivio.aggiorna_download(voce["id"], stato="ricerca", messaggio="")
         self.download.cerca_in_sottofondo(voce["id"], lavoro)
         return True
+
+    def senza_torrent(self, voce: dict):
+        """Il torrent è fermo (nessuno lo condivide): la ricerca da rifare su YouTube e SoundCloud,
+        o None se sono spenti o la voce non viene da Deezer (allora si aspetta il torrent)."""
+        return self._lavoro(voce, solo_web=True) if self.web_attive else None
 
     async def ripiego(self, voce: dict, provati: list[str]) -> None:
         """Un utente di Soulseek non ha mandato i file: un altro utente, o gli indexer."""
