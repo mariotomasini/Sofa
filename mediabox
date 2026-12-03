@@ -162,6 +162,7 @@ remote() {
     fi
   fi
   impedisci_sospensione
+  [[ -f /etc/systemd/system/mediabox-tailscale-dns.service ]] || installa_dns_tailscale || true
   scrivi_env TAILSCALE_IP "$ip" "$ENV_FILE"
   porta="$(leggi_env HTTP_PORT "$ENV_FILE")"
   indirizzo="http://$ip"
@@ -170,6 +171,10 @@ remote() {
   echo
   echo "  Sul telefono installa l'app Tailscale, accedi con lo stesso account,"
   echo "  poi apri $indirizzo nel browser (o $indirizzo/jellyfin nell'app Jellyfin)."
+  echo
+  echo "  Per usare http://mediabox.local anche fuori casa (una volta sola):"
+  echo "  login.tailscale.com → DNS → Nameservers → Add nameserver → Custom:"
+  echo "  $ip, attiva \"Restrict to domain\" e scrivi mediabox.local."
   echo "  Non serve aprire nessuna porta sul router."
 }
 
@@ -239,7 +244,9 @@ case "$comando" in
     fi
     chown "$(stat -c %u:%g "$MEDIABOX_DIR")" "$MEDIABOX_DIR/$CARTELLA_IN_USO" 2>/dev/null || true
     # chi aveva già mediabox riceve qui il controllo dei dischi, senza scrivere niente sul PC
-    [[ -f /etc/systemd/system/mediabox-disco.timer ]] || installa_controllo_dischi || true ;;
+    [[ -f /etc/systemd/system/mediabox-disco.timer ]] || installa_controllo_dischi || true
+    # ...e mediabox.local anche fuori casa, con Tailscale
+    [[ -f /etc/systemd/system/mediabox-tailscale-dns.service ]] || installa_dns_tailscale || true ;;
   dischi)
     controlla_installazione
     # le installazioni di prima non hanno ancora il controllo dei dischi dal browser

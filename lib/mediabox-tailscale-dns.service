@@ -1,0 +1,12 @@
+[Unit]
+Description=mediabox: fa trovare mediabox.local anche fuori casa (Tailscale)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/mediabox/lib/tailscale-dns.sh mediabox.local
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -231,7 +231,7 @@ I consigli, "Continua a guardare" e le piattaforme scelte sono di chi sta guarda
 1. Scrivi il titolo e premi **Cerca**.
 2. Scegli il film giusto dalle locandine.
 3. Nella scheda del film premi **Scarica**: mediabox sceglie da solo la versione migliore (prima in italiano), la scarica e la mette in Jellyfin con i sottotitoli. Il tasto lascia il posto allo stato: cerco, in coda, in download con la pellicola che avanza, pronto. Nella stessa scheda ci sono **Trailer** e, con la chiave TMDB, **Avvisami se diventa gratis**.
-4. Segui l'avanzamento nella pagina **Download**: in cima c'è quello che sta scaricando adesso e la velocità di tutti i download insieme, dal vivo; sotto, una locandina per ogni film o serie con il suo stato. Tocca una locandina per vedere i singoli file. A download finito mediabox passa il film a Radarr, che lo rinomina e lo mette nella libreria **Film** di Jellyfin con la locandina. Lo stato diventa **"Pronto in Jellyfin"**.
+4. Segui l'avanzamento nella pagina **Download**: in cima c'è quello che sta scaricando adesso e la velocità di tutti i download insieme, dal vivo; sotto, una locandina per ogni film o serie con il suo stato. Tocca una locandina per vedere i singoli file. A download finito mediabox passa il film a Radarr, che lo rinomina e lo mette nella libreria **Film** di Jellyfin con la locandina. Lo stato diventa **"Pronto in Jellyfin"** e dopo un quarto d'ora la locandina sparisce dalla pagina Download (il film resta in Jellyfin e tra gli ultimi scaricati della home). Il tasto **‹ Indietro** in alto ti riporta alla pagina da cui eri arrivato, e la locandina aperta resta aperta quando torni a Download.
 
 ### Cerca come app sul telefono
 
@@ -647,6 +647,8 @@ Su Linux **Tailscale** (una rete privata gratuita) si installa e si aggiorna da 
 3. apri l'indirizzo `http://100.x.x.x` che la pagina mostra. Nell'app Jellyfin usa `http://100.x.x.x/jellyfin`.
 
 Su login.tailscale.com, in *Machines*, scegli "Disable key expiry" per mediabox: così l'accesso non scade.
+
+**`http://mediabox.local` anche fuori casa.** mediabox fa già la sua parte da solo: appena Tailscale si collega, sul PC parte un piccolo DNS che risponde a `mediabox.local` con l'indirizzo Tailscale (100.x.x.x), e si aggiorna se l'indirizzo cambia. Resta da dirlo a Tailscale, una volta sola: su login.tailscale.com → **DNS** → *Nameservers* → **Add nameserver** → *Custom*, scrivi l'indirizzo 100.x.x.x di mediabox, attiva **Restrict to domain** e scrivi `mediabox.local`. Da quel momento sul telefono collegato a Tailscale `http://mediabox.local` funziona ovunque, anche nell'app Jellyfin (`http://mediabox.local/jellyfin`).
 
 Dal terminale fa lo stesso `mediabox remote`, che mostra il link per accedere. Su Windows `mediabox remote` installa Tailscale; poi si accede dall'icona di Tailscale vicino all'orologio.
 
