@@ -7,6 +7,8 @@ Le app parlano con Navidrome con l'API Subsonic. Caddy manda a Cerca solo alcune
   "⤓" davanti al nome;
 - aprendo un album o un artista fuori catalogo mostra i brani e i dischi presi da Deezer;
 - toccando play su un brano fuori catalogo si sente l'anteprima di 30 secondi;
+- il tasto Download dell'app (per averlo offline) su un brano o un album fuori catalogo lo scarica
+  a casa, come il cuore, e l'app non salva l'anteprima: quando arriva lo si scarica offline come gli altri;
 - il cuore (preferito) su un brano o un album fuori catalogo lo SCARICA, come il tasto Scarica di
   Cerca (Soulseek, torrent, YouTube, SoundCloud). Il cuore su un artista lo segue con Lidarr.
   Quando arriva, il brano vero compare in Navidrome e nell'app, senza il "⤓".
@@ -40,6 +42,7 @@ SEGNO = "⤓ "  # davanti ai nomi di quello che non è ancora a casa
 NAMESPACE = "http://subsonic.org/restapi"
 PASSA = ("content-type", "content-length", "content-range", "accept-ranges", "content-disposition",
          "cache-control", "last-modified", "etag")
+GIA_CHIESTO = 10 * 60  # l'app riprova il download più volte: a casa parte una volta sola
 ACCESSO_VALIDO = 10 * 60  # un accesso controllato vale 10 minuti (le copertine sono tante)
 DURATA_ANTEPRIMA = 30
 # nella ricerca solo quello che c'entra davvero, e poco: il resto in "Altri risultati"
@@ -207,6 +210,7 @@ class FuoriCatalogo:
         self.scarica = scarica_musica
         self.musica = musica
         self._accessi: dict[str, float] = {}
+        self._chiesti: dict[str, float] = {}  # id fuori catalogo → quando è partito il download
 
     @property
     def rest(self) -> str:
@@ -270,7 +274,9 @@ class FuoriCatalogo:
             n = numero(id_)
             if n is None:
                 return rispondi(errore(base, 70, "Non trovato."), formato)
-            if nome in ("stream", "download"):
+            if nome == "download":
+                return await self._download_dall_app(id_, n, base, formato)
+            if nome == "stream":
                 return await self._anteprima(n)
             if nome == "getCoverArt":
                 return await self._copertina(id_, n)
@@ -362,6 +368,19 @@ class FuoriCatalogo:
             risposta = await self._json(metodo, di_casa)
             return rispondi(risposta, formato)
         return rispondi(ok(base), formato)
+
+    async def _download_dall_app(self, id_: str, n: int, base: dict, formato: str) -> Response:
+        """Download (offline) su un brano o un album fuori catalogo: parte il download vero a casa.
+        All'app si risponde "non disponibile": così non salva sul telefono i 30 secondi di anteprima."""
+        if id_.startswith(("dzt-", "dza-")):
+            adesso = time.monotonic()
+            if adesso - self._chiesti.get(id_, -GIA_CHIESTO) >= GIA_CHIESTO:
+                if len(self._chiesti) > 500:
+                    self._chiesti.clear()
+                await self._scarica(id_, n)
+                self._chiesti[id_] = adesso
+        return rispondi(errore(base, 70, "Non è ancora a casa: lo sto scaricando in mediabox. Tra poco lo trovi "
+                                         "senza ⤓ e potrai scaricarlo sul telefono."), formato)
 
     async def _scarica(self, id_: str, n: int) -> None:
         if id_.startswith("dzt-"):
