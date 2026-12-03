@@ -357,7 +357,7 @@ Come funziona quando premi *Scarica*:
 1. Cerca chiede a Soulseek chi ha quel brano (o la cartella di quell'album, con circa il numero giusto di brani) e sceglie l'utente migliore: posto libero, coda corta, connessione veloce, MP3 di buona qualità o FLAC. Le versioni *live*, *remix* e simili si scartano, a meno che non le cerchi tu;
 2. per un brano si scarica solo quel file, non l'album intero. Se però il brano da solo non si trova (capita spesso: il file ha un nome strano), Cerca cerca la **cartella del suo album** e, se dentro c'è proprio quel brano, scarica **l'album intero**: le cartelle degli album si trovano molto più facilmente dei singoli file. A download finito la pagina Download te lo dice. I file arrivano in `downloads/soulseek` e, finiti, Cerca li sposta in `media/musica/Artista/Album/`, dove li trovano Jellyfin e Navidrome;
 3. se quell'utente non manda niente per mezz'ora, o il download si interrompe, Cerca prova da solo **un altro utente** (fino a tre), e poi gli **indexer di Prowlarr**, come prima. Nella pagina Download vedi da chi arriva e a che posto sei in coda;
-4. se non c'è nemmeno sugli indexer, le ultime fonti sono **YouTube** e **SoundCloud** (vedi sotto).
+4. se non c'è nemmeno sugli indexer, le ultime fonti sono **YouTube** e **SoundCloud** (vedi sotto). Anche un torrent trovato che però non scarica niente per mezz'ora (nessuno lo condivide) si toglie, e il brano o l'album si prende da YouTube o SoundCloud.
 
 Da sapere (se non ti va bene, spegnilo dalle impostazioni):
 
@@ -394,6 +394,12 @@ Nell'app scegli **Subsonic** o **Navidrome** se te lo chiede, poi scrivi:
 
 - **Server**: `http://mediabox.local/navidrome` (fuori casa: l'indirizzo Tailscale, es. `http://100.x.y.z/navidrome`);
 - **Utente e password**: `admin` con la password di mediabox. Ogni persona di casa (*Utenti di casa* nelle impostazioni) ha anche il suo utente, con il suo nome e, come password, il nome in minuscolo (es. `Anna` / `anna`): così ognuno ha i suoi preferiti e le sue playlist. La password si cambia da Navidrome (in alto a destra → *Personale*).
+
+#### Cercare e scaricare dall'app quello che a casa non c'è
+
+Nelle app (Amperfy, Arpeggi, play:Sub, Symfonium…) la **ricerca** mostra anche quello che a casa non c'è ancora: brani, album e artisti presi da Deezer, con **⤓** davanti al nome. Li apri come gli altri e, toccando play, senti i **30 secondi di anteprima**. Per scaricarli metti il **cuore** (preferito): un brano o un album parte come col tasto *Scarica* di Cerca (Soulseek, poi torrent, poi YouTube e SoundCloud) e lo segui nella pagina **Download**; il cuore su un artista lo **segue** con Lidarr (tutti i suoi album ed EP), se Lidarr è acceso. Quando il download finisce il brano compare nell'app senza **⤓**, pronto anche offline.
+
+Funziona solo con un utente di casa (lo stesso con cui accedi all'app). Le app che tengono una copia della libreria sul telefono mostrano i risultati **⤓** solo nella ricerca, non nell'elenco degli artisti e degli album.
 
 #### Scoperte per te: musica nuova, già scaricata
 

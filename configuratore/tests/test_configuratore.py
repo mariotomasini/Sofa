@@ -785,9 +785,11 @@ def test_navidrome_acceso_di_base(cartella):
     assert "navidrome_dati:/volumi/navidrome_dati" in compose  # nel backup
     assert 'NAVIDROME_URL: "http://navidrome:4533"' in compose
     caddy = (cartella / "generato" / "Caddyfile").read_text()
-    blocco = caddy.split("handle /navidrome/* {", 1)[1].split("}", 1)[0]
+    blocco = caddy.split("handle /navidrome/* {", 1)[1].split("\n\t}\n", 1)[0]
     # le app (Amperfy, Symfonium) non sanno passare la password di Caddy: Navidrome ha il suo accesso
     assert "reverse_proxy navidrome:4533" in blocco and "pannello" not in blocco
+    # ricerca, album, cuore e play passano da Cerca: anche quello che a casa non c'è (fuori_catalogo.py)
+    assert "rewrite * /subsonic/rest/{re.fuori_catalogo.1}?{query}" in blocco and "reverse_proxy cerca:8000" in blocco
     assert "Navidrome" in (cartella / "generato" / "homepage" / "services.yaml").read_text()
 
 
