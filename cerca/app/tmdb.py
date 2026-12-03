@@ -55,7 +55,7 @@ def riassunto_film(f: dict) -> dict:
 
 
 def riassunto_serie(f: dict) -> dict:
-    return {
+    return con_sfondo({
         "id": f["id"],
         "titolo": f.get("name") or f.get("original_name") or "",
         "titolo_originale": f.get("original_name") or "",
