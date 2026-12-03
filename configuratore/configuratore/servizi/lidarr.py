@@ -18,24 +18,60 @@ NOMI = {
 }
 
 
+# "Segui l'artista" scarica tutti i suoi dischi: gli album e gli EP ufficiali dove è lui l'artista.
+# Niente raccolte, colonne sonore, live, remix o mixtape (lì di solito compare solo con un brano o
+# in un "ft."): Lidarr guarda chi firma il disco, non chi canta in un brano.
+PROFILO_METADATI = "Solo i suoi dischi"
+TIPI_PRINCIPALI = {"Album", "EP"}
+TIPI_SECONDARI = {"Studio"}
+STATI_USCITA = {"Official"}
+
+
+def profilo_voluto(base: dict) -> dict:
+    def scegli(voci: list[dict], chiave: str, ammessi: set[str]) -> list[dict]:
+        return [{**v, "allowed": (v.get(chiave) or {}).get("name") in ammessi} for v in voci or []]
+    return {**base, "name": PROFILO_METADATI,
+            "primaryAlbumTypes": scegli(base.get("primaryAlbumTypes"), "albumType", TIPI_PRINCIPALI),
+            "secondaryAlbumTypes": scegli(base.get("secondaryAlbumTypes"), "albumType", TIPI_SECONDARI),
+            "releaseStatuses": scegli(base.get("releaseStatuses"), "releaseStatus", STATI_USCITA)}
+
+
+def assicura_profilo_metadati(arr: Arr) -> int:
+    """Crea (o rimette a posto) il profilo "Solo i suoi dischi" e ne restituisce l'id."""
+    profili = arr.get("metadataprofile")
+    esistente = next((p for p in profili if p.get("name") == PROFILO_METADATI), None)
+    if esistente:
+        voluto = profilo_voluto(esistente)
+        if voluto != esistente:
+            arr.put(f"metadataprofile/{esistente['id']}", voluto, "aggiornare il profilo dei dischi")
+        return esistente["id"]
+    base = next((p for p in profili if p.get("name") == "Standard"), profili[0])
+    nuovo = {k: v for k, v in profilo_voluto(base).items() if k != "id"}
+    return arr.post("metadataprofile", nuovo, "creare il profilo dei dischi")["id"]
+
+
 def lidarr(imp: Impostazioni) -> Arr:
     return Arr("Lidarr", "http://lidarr:8686/lidarr", imp.obbligatorio("LIDARR_API_KEY"), versione="v1")
 
 
-def assicura_root_folder(arr: Arr) -> None:
-    if any(r.get("path", "").rstrip("/") == CARTELLA_MUSICA for r in arr.get("rootfolder")):
+def assicura_root_folder(arr: Arr, profilo_m: int) -> None:
+    esistente = next((r for r in arr.get("rootfolder") if r.get("path", "").rstrip("/") == CARTELLA_MUSICA), None)
+    if esistente:
+        # chi aveva già mediabox: gli artisti seguiti d'ora in poi prendono tutti i loro dischi
+        voluto = {**esistente, "defaultMetadataProfileId": profilo_m, "defaultMonitorOption": "all",
+                  "defaultNewItemMonitorOption": "all"}
+        if voluto != esistente:
+            arr.put(f"rootfolder/{esistente['id']}", voluto, "aggiornare la cartella della musica")
         return
     qualita = arr.get("qualityprofile")
-    metadati = arr.get("metadataprofile")
     profilo_q = next((p for p in qualita if p["name"] == "Any"), qualita[0])
-    profilo_m = next((p for p in metadati if p["name"] == "Standard"), metadati[0])
     arr.post(
         "rootfolder",
         {
             "name": "Musica",
             "path": CARTELLA_MUSICA,
             "defaultQualityProfileId": profilo_q["id"],
-            "defaultMetadataProfileId": profilo_m["id"],
+            "defaultMetadataProfileId": profilo_m,
             "defaultMonitorOption": "all",
             "defaultNewItemMonitorOption": "all",
             "defaultTags": [],
@@ -47,7 +83,9 @@ def assicura_root_folder(arr: Arr) -> None:
 def configura(imp: Impostazioni, esito) -> None:
     arr = lidarr(imp)
     arr.attendi()
-    assicura_root_folder(arr)
+    profilo_m = assicura_profilo_metadati(arr)
+    ok(f"Profilo \"{PROFILO_METADATI}\": album ed EP dell'artista, senza raccolte e partecipazioni")
+    assicura_root_folder(arr, profilo_m)
     ok(f"Cartella della musica: {CARTELLA_MUSICA}")
     arr.aggiorna_config("naming", NOMI)
     arr.aggiorna_config("mediamanagement", {"copyUsingHardlinks": True, "deleteEmptyFolders": True})

@@ -1123,3 +1123,42 @@ def test_piano_sonos_basta_ricreare():
 
     p = piano({"WITH_SONOS", "SONOS_PASSWORD"})
     assert p.configura == [] and p.prepara
+
+
+def test_lidarr_profilo_solo_i_suoi_dischi_e_cartella_aggiornata():
+    from configuratore.servizi import lidarr as modulo
+
+    class ArrFinto:
+        def __init__(self):
+            self.salvati = []
+            tipo = lambda chiave, nomi: [{chiave: {"name": n}, "allowed": True} for n in nomi]  # noqa: E731
+            self.profili = [{"id": 1, "name": "Standard",
+                             "primaryAlbumTypes": tipo("albumType", ("Album", "EP", "Single")),
+                             "secondaryAlbumTypes": tipo("albumType", ("Studio", "Compilation", "Soundtrack")),
+                             "releaseStatuses": tipo("releaseStatus", ("Official", "Bootleg"))}]
+
+        def get(self, percorso, *a, **kw):
+            if percorso == "metadataprofile":
+                return self.profili
+            return [{"id": 3, "path": modulo.CARTELLA_MUSICA, "defaultMetadataProfileId": 1,
+                     "defaultMonitorOption": "latest", "defaultNewItemMonitorOption": "all"}]
+
+        def post(self, percorso, dati, *a, **kw):
+            self.salvati.append(("POST", percorso, dati))
+            return {**dati, "id": 9}
+
+        def put(self, percorso, dati, *a, **kw):
+            self.salvati.append(("PUT", percorso, dati))
+            return dati
+
+    arr = ArrFinto()
+    id_profilo = modulo.assicura_profilo_metadati(arr)
+    assert id_profilo == 9
+    _, _, profilo = arr.salvati[0]
+    assert profilo["name"] == modulo.PROFILO_METADATI and "id" not in profilo
+    assert {t["albumType"]["name"] for t in profilo["primaryAlbumTypes"] if t["allowed"]} == {"Album", "EP"}
+    assert {t["albumType"]["name"] for t in profilo["secondaryAlbumTypes"] if t["allowed"]} == {"Studio"}
+    modulo.assicura_root_folder(arr, id_profilo)
+    metodo, percorso, cartella = arr.salvati[-1]
+    assert (metodo, percorso) == ("PUT", "rootfolder/3")
+    assert cartella["defaultMetadataProfileId"] == 9 and cartella["defaultMonitorOption"] == "all"

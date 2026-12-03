@@ -436,7 +436,7 @@ Nella pagina **Musica** di Cerca trovi:
 
 - **Per te**: artisti simili a quelli che ascolti di più in Jellyfin. Più un artista è simile a vari tuoi preferiti, più sale in classifica; quelli che hai già non compaiono.
 - **Di tendenza questa settimana**: gli artisti più ascoltati nel mondo.
-- con Lidarr attivo, il pulsante **Aggiungi**: Lidarr scarica l'ultimo album dell'artista, e il resto lo scegli tu in Lidarr.
+- con Lidarr attivo, il pulsante **Segui** (nella pagina dell'artista o di un suo album): Lidarr scarica **tutti i suoi album ed EP**, e quelli che usciranno. Solo i dischi dove è lui l'artista: niente raccolte, colonne sonore, live, remix o dischi di altri dove compare solo in un "ft." (in Lidarr è il profilo *Solo i suoi dischi*). Se lo seguivi già (prima si scaricava solo l'ultimo album), premi di nuovo **Segui**: arrivano anche gli altri.
 
 ![Pagina Musica](docs/cerca-musica.png)
 
