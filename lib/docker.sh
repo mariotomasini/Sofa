@@ -169,6 +169,7 @@ applica() {
   costruisci_cerca || errore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova."
   titolo "Avvio i servizi"
   richiedi_disco_media
+  ripristina_volumi_trasloco
   compose run --rm --remove-orphans -T configuratore prepara
   # la pagina della configurazione passa a Caddy (/impostazioni): libera la porta
   ferma_procedura_web
@@ -426,4 +427,154 @@ sposta_media() {
     fi
   fi
   ok "File spostati in $nuova"
+}
+
+# --- Trasloco su un altro PC ---------------------------------------------------------------------
+# Ogni backup lascia una copia nella cartella dei media (configurazione-mediabox/): la
+# configurazione viaggia con il disco di film e musica. Sul PC nuovo l'installer la trova e
+# riprende tutto da lì, senza la procedura guidata. I programmi si installano sul PC nuovo.
+CARTELLA_TRASLOCO="configurazione-mediabox"
+TRASLOCO_DA_RIPRISTINARE=".trasloco-da-ripristinare"  # nella cartella di mediabox: volumi ancora da rimettere
+
+# Cerca i backup per il trasloco sotto una cartella (senza entrare tra film e download)
+# shellcheck disable=SC2016  # "$RECYCLE.BIN" è un nome di cartella di Windows, non una variabile
+_cerca_trasloco_in() {
+  find "$1" -maxdepth 4 \( -name media -o -name downloads -o -name foto -o -name 'lost+found' \
+    -o -name '.Trash*' -o -name '$RECYCLE.BIN' -o -name 'System Volume Information' \) -prune \
+    -o -type f -path "*/$CARTELLA_TRASLOCO/mediabox-backup-*.tar.gz" -print 2>/dev/null
+}
+
+# I punti dove sono montati i dischi (quello di sistema solo in /srv, dove mediabox mette i media)
+_punti_montaggio() {
+  echo /srv
+  df --output=source,target -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null \
+    | awk 'NR>1 && $1 ~ /^\/dev\// && $2 != "/" {sub(/^[^ ]+ +/, ""); print}' \
+    | grep -Ev '^/(boot|snap|run/(user|snapd|docker)|dev|sys|proc|var/lib/docker|efi)(/|$)' || true
+}
+
+# Le partizioni attaccate ma non montate (es. disco USB su Ubuntu Server), con un file system che si legge
+_partizioni_non_montate() {
+  local dev tipo
+  while read -r dev tipo; do
+    [[ "$tipo" == part || "$tipo" == disk ]] || continue
+    [[ -z "$(findmnt -rno TARGET --source "$dev" 2>/dev/null)" ]] || continue
+    case "$(lsblk -dno FSTYPE "$dev" 2>/dev/null)" in
+      ext4|ext3|xfs|btrfs|ntfs|ntfs3|exfat|vfat) echo "$dev" ;;
+    esac
+  done < <(lsblk -rpno PATH,TYPE 2>/dev/null)
+}
+
+# Monta il disco per sempre (riga in /etc/fstab, con "nofail": se manca, il PC parte lo stesso)
+monta_disco_per_sempre() {
+  local dev="$1" fstype uuid etichetta punto tipo opzioni
+  fstype="$(lsblk -dno FSTYPE "$dev")"
+  uuid="$(lsblk -dno UUID "$dev")"
+  etichetta="$(lsblk -dno LABEL "$dev" | tr -c 'A-Za-z0-9._-' '-' | sed 's/-*$//')"
+  punto="/mnt/${etichetta:-mediabox-disco}"
+  [[ -n "$uuid" ]] || return 1
+  case "$fstype" in
+    ntfs|ntfs3) tipo=ntfs3; opzioni="uid=$(id -u),gid=$(id -g),umask=022" ;;
+    exfat|vfat) tipo="$fstype"; opzioni="uid=$(id -u),gid=$(id -g),umask=022" ;;
+    *) tipo="$fstype"; opzioni="defaults" ;;
+  esac
+  sudo mkdir -p "$punto"
+  if ! sudo mount -t "$tipo" -o "$opzioni" "$dev" "$punto" 2>/dev/null; then
+    # NTFS senza il driver del kernel: quello classico, se c'è
+    [[ "$tipo" == ntfs3 ]] && tipo=ntfs-3g && sudo mount -t "$tipo" -o "$opzioni" "$dev" "$punto" 2>/dev/null || return 1
+  fi
+  if ! grep -q "UUID=$uuid" /etc/fstab; then
+    sudo cp /etc/fstab /etc/fstab.prima-di-mediabox 2>/dev/null || true
+    printf 'UUID=%s %s %s %s,nofail,x-systemd.device-timeout=15s 0 0  # disco di mediabox\n' \
+      "$uuid" "$punto" "$tipo" "$opzioni" | sudo tee -a /etc/fstab >/dev/null
+    sudo systemctl daemon-reload 2>/dev/null || true
+  fi
+  ok "Disco $dev montato in $punto (anche ai prossimi avvii)"
+}
+
+# Stampa il backup per il trasloco più recente trovato sui dischi collegati (niente se non c'è).
+# Un disco attaccato ma non montato si prova in sola lettura; se ha la configurazione, si monta per sempre.
+trova_trasloco() {
+  local punto dev montato trovati
+  trovati="$(while read -r punto; do _cerca_trasloco_in "$punto"; done < <(_punti_montaggio))"
+  if [[ -z "$trovati" ]]; then
+    while read -r dev; do
+      [[ -n "$dev" ]] || continue
+      montato="$(mktemp -d)"
+      if sudo mount -o ro "$dev" "$montato" 2>/dev/null; then
+        [[ -n "$(_cerca_trasloco_in "$montato" | head -n1)" ]] && trovati="si"
+        sudo umount "$montato" 2>/dev/null || true
+      fi
+      rmdir "$montato" 2>/dev/null || true
+      if [[ "$trovati" == si ]]; then
+        info "Sul disco $dev c'è la configurazione di mediabox: lo monto" >&2
+        monta_disco_per_sempre "$dev" >&2 || { avviso "Non riesco a montare $dev." >&2; trovati=""; continue; }
+        trovati="$(while read -r punto; do _cerca_trasloco_in "$punto"; done < <(_punti_montaggio))"
+        break
+      fi
+    done < <(_partizioni_non_montate)
+  fi
+  # il più recente: il nome contiene data e ora
+  [[ -n "$trovati" ]] && awk -F/ '{print $NF "\t" $0}' <<<"$trovati" | sort -r | head -n1 | cut -f2-
+  return 0
+}
+
+# "mediabox-backup-2025-01-31_2100.tar.gz" → "31/01/2025 alle 21:00"
+data_backup() {
+  local nome="${1##*/}"
+  if [[ "$nome" =~ ([0-9]{4})-([0-9]{2})-([0-9]{2})_([0-9]{2})([0-9]{2}) ]]; then
+    printf '%s/%s/%s alle %s:%s' "${BASH_REMATCH[3]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}" "${BASH_REMATCH[4]}" "${BASH_REMATCH[5]}"
+  fi
+}
+
+# Sul PC nuovo: riprende il .env dal backup trovato sul disco; i volumi si rimettono in "applica"
+riprendi_trasloco() {
+  local file="$1" cartella_media nome
+  nome="${file##*/}"
+  cartella_media="$(dirname "$(dirname "$file")")"
+  titolo "Riprendo mediabox dal disco"
+  info "Trovata la configurazione salvata il $(data_backup "$file"): $file"
+  # disco formattato in Linux (ext4…) e utente con un altro numero sul PC nuovo: i file tornano tuoi
+  if [[ "$(stat -c %u "$cartella_media")" != "$(id -u)" ]] \
+     && [[ "$(stat -f -c %T "$cartella_media")" =~ ^(ext2/ext3|xfs|btrfs)$ ]]; then
+    info "Sistemo i permessi di film e musica per il tuo utente (con tanti file ci vuole qualche minuto)…"
+    sudo chown -R "$(id -u):$(id -g)" "$cartella_media"
+  fi
+  configuratore_costruisci
+  # come amministratore: il backup è leggibile solo dal suo proprietario (sul disco di un altro PC)
+  "${DOCKER[@]}" run --rm -v "$MEDIABOX_DIR:/mediabox" -v "$(dirname "$file"):/trasloco:ro" \
+    mediabox/configuratore:locale trasloco riprendi "/trasloco/$nome" "$cartella_media" \
+    || errore "Non riesco a riprendere la configurazione dal disco." \
+      "Per installare da zero, senza riprenderla: ./install.sh --nuova"
+  sudo chown "$(id -u):$(id -g)" "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  local copia_foto
+  copia_foto="$(leggi_env FOTO_COPIA_DIR "$ENV_FILE")"
+  if [[ -n "$copia_foto" && ! -d "$copia_foto" ]]; then
+    avviso "La copia notturna delle foto andava in $copia_foto, che qui non c'è: la tolgo (rimettila da /impostazioni)."
+    scrivi_env FOTO_COPIA_DIR "" "$ENV_FILE"
+  fi
+  printf '%s\n' "/data/$CARTELLA_TRASLOCO/$nome" > "$MEDIABOX_DIR/$TRASLOCO_DA_RIPRISTINARE"
+  ok "Niente procedura guidata: password e scelte sono quelle del PC di prima"
+}
+
+# Dentro "applica", con il docker-compose giusto e i programmi ancora spenti
+ripristina_volumi_trasloco() {
+  local flag="$MEDIABOX_DIR/$TRASLOCO_DA_RIPRISTINARE"
+  [[ -f "$flag" ]] || return 0
+  titolo "Rimetto le configurazioni dei programmi dal PC di prima"
+  info "Utenti e cronologia di Jellyfin, indexer, film seguiti, download in corso…"
+  compose run --rm --remove-orphans -T configuratore ripristina --senza-env "$(cat "$flag")" \
+    || errore "Non riesco a rimettere le configurazioni dei programmi." \
+      "Ricollega il disco e rilancia ./install.sh: riprende da qui."
+  rm -f "$flag"
+}
+
+# Ogni notte: se la copia sul disco ha più di un giorno, un backup nuovo (che la aggiorna).
+# Così il disco ha sempre la configurazione di ieri, anche se il PC si rompe all'improvviso.
+copia_trasloco_se_vecchia() {
+  local cartella
+  cartella="$(leggi_env MEDIA_DIR "$ENV_FILE")/$CARTELLA_TRASLOCO"
+  cartella_media_pronta || return 0
+  [[ -n "$(find "$cartella" -maxdepth 1 -name 'mediabox-backup-*.tar.gz' -mmin -1200 2>/dev/null | head -n1)" ]] && return 0
+  backup
 }

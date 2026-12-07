@@ -2,10 +2,13 @@
 # =============================================================================
 #  mediabox — installer per Debian 12 / Ubuntu Server 24.04
 #
-#  Uso:   ./install.sh [--with-sonarr]
+#  Uso:   ./install.sh [--with-sonarr] [--nuova]
 #
 #  Si può rilanciare quando si vuole: non cancella nulla, completa quello che
 #  manca e aggiorna la configurazione.
+#
+#  Cambio di PC: se su un disco collegato c'è la configurazione di mediabox
+#  (cartella configurazione-mediabox, accanto a film e musica), la riprende da sola.
 # =============================================================================
 set -euo pipefail
 
@@ -17,16 +20,19 @@ source "$SORGENTE/lib/comune.sh"
 CON_SONARR=""
 CON_LIDARR=""
 CON_ANIME=""
+NUOVA=""
 for argomento in "$@"; do
   case "$argomento" in
     --with-sonarr) CON_SONARR="si" ;;
     --with-lidarr) CON_LIDARR="si" ;;
     --with-anime) CON_ANIME="si" ;;
+    --nuova) NUOVA="si" ;;
     -h|--help|--aiuto)
-      echo "Uso: ./install.sh [--with-sonarr] [--with-anime] [--with-lidarr]"
+      echo "Uso: ./install.sh [--with-sonarr] [--with-anime] [--with-lidarr] [--nuova]"
       echo "  --with-sonarr   installa anche Sonarr per organizzare le serie TV"
       echo "  --with-anime    aggiunge la libreria Anime (usa Sonarr)"
       echo "  --with-lidarr   installa Lidarr per scaricare e ordinare la musica"
+      echo "  --nuova         installazione da zero, anche se su un disco c'è la configurazione di un altro PC"
       echo "Tutte le scelte si fanno poi nel browser, e si cambiano da http://mediabox.local/impostazioni"
       exit 0 ;;
     *) errore "Opzione sconosciuta: $argomento" "Usa ./install.sh --aiuto per vedere le opzioni." ;;
@@ -114,6 +120,16 @@ ok "Docker pronto ($("${DOCKER[@]}" --version | cut -d, -f1))"
 titolo "Preparo la configurazione"
 if [[ ! -f "$ENV_FILE" ]]; then
   cp "$MEDIABOX_DIR/.env.example" "$ENV_FILE"
+fi
+# Cambio di PC: la configurazione di prima è sul disco di film e musica? Allora si riprende quella
+if [[ -z "$(leggi_env ADMIN_PASSWORD "$ENV_FILE")" && -z "$NUOVA" ]]; then
+  info "Cerco sui dischi collegati la configurazione di un mediabox di prima…"
+  trasloco="$(trova_trasloco)"
+  if [[ -n "$trasloco" ]]; then
+    riprendi_trasloco "$trasloco"
+  else
+    info "Nessuna configurazione di prima: installazione nuova"
+  fi
 fi
 # la pagina delle impostazioni gira con il tuo utente: il file deve essere tuo
 sudo chown "$(id -u):$(id -g)" "$ENV_FILE"

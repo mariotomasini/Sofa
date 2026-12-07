@@ -834,3 +834,7 @@ services:
       - beszel_data:/volumi/beszel_data
       - beszel_chiave:/volumi/beszel_chiave
 {%- endif %}
+{%- if tgarr %}
+      # l'accesso a Telegram: senza, sul PC nuovo bisognerebbe rifarlo
+      - tgarr_session:/volumi/tgarr_session
+{%- endif %}

@@ -31,6 +31,7 @@ Uso: mediabox <comando>
   versione           mostra la versione installata e l'ultima disponibile
   backup             salva configurazioni e impostazioni nella cartella backup/
   restore <file>     ripristina un backup
+  trasloco           prepara il cambio di PC: copia fresca della configurazione sul disco dei media
   remote             installa Tailscale per usare mediabox da fuori casa
   indirizzi          mostra gli indirizzi da aprire nel browser
   dischi             cerca i dischi collegati (anche USB) e mostra lo spazio libero
@@ -120,6 +121,38 @@ restore() {
   chmod 600 "$ENV_FILE"
   aggiorna_ip
   applica
+}
+
+# Cambio di PC: copia fresca della configurazione sul disco dei media, controllata, poi mediabox si spegne
+trasloco() {
+  local cartella ultimo
+  cartella="$(leggi_env MEDIA_DIR "$ENV_FILE")"
+  titolo "Trasloco su un altro PC"
+  cartella_media_pronta "$cartella" || errore "Il disco con film e musica non è collegato: $cartella" \
+    "Ricollegalo e riprova: la configurazione si salva lì."
+  backup || errore "Il backup non è riuscito: non ho spento niente." "Leggi il messaggio qui sopra e riprova."
+  ultimo="$(find "$cartella/$CARTELLA_TRASLOCO" -maxdepth 1 -name 'mediabox-backup-*.tar.gz' -mmin -10 2>/dev/null | sort | tail -n1)"
+  [[ -n "$ultimo" ]] || errore "Non trovo la copia sul disco dei media ($cartella/$CARTELLA_TRASLOCO)." \
+    "Controlla che il disco non sia pieno o in sola lettura, poi riprova."
+  # la copia si deve poter aprire tutta: meglio scoprirlo adesso che sul PC nuovo
+  tar -tzf "$ultimo" .env >/dev/null 2>&1 || errore "La copia sul disco è rovinata." "Riprova: mediabox trasloco"
+  ok "Configurazione pronta sul disco: $ultimo"
+  echo
+  if chiedi_si_no "Spengo mediabox su questo PC? (consigliato: così sul disco non cambia più niente)" s; then
+    compose down >/dev/null 2>&1 || true
+    sync
+    ok "mediabox spento"
+  fi
+  echo
+  echo "  Ora:"
+  echo "   1. spegni questo PC (sudo poweroff) e stacca il disco di film e musica;"
+  echo "   2. collegalo al PC nuovo;"
+  echo "   3. sul PC nuovo installa mediabox come la prima volta:"
+  echo "        git clone https://github.com/mariotomasini/Sofa.git mediabox && cd mediabox && ./install.sh"
+  echo "      (su Windows: installa.cmd). L'installer trova la configurazione sul disco e riprende"
+  echo "      tutto da solo: password, scelte, utenti, cronologia, indexer. Niente procedura guidata."
+  echo
+  echo "  Su questo PC i file restano: per riaccendere mediabox qui, scrivi: mediabox up"
 }
 
 remote() {
@@ -286,6 +319,8 @@ case "$comando" in
   aggiorna-automatico)
     # avviato ogni notte dal timer di systemd
     controlla_installazione; prepara_docker
+    # la configurazione sul disco dei media, per il cambio di PC (anche senza aggiornamenti automatici)
+    trap 'copia_trasloco_se_vecchia >> "$MEDIABOX_DIR/aggiornamenti.log" 2>&1 || true' EXIT
     [[ "$(leggi_env AGGIORNAMENTI_AUTOMATICI "$ENV_FILE")" == "no" ]] && exit 0
     registro_aggiornamento
     "$MEDIABOX_DIR/mediabox" update >> "$MEDIABOX_DIR/aggiornamenti.log" 2>&1 || true
@@ -301,6 +336,8 @@ case "$comando" in
     controlla_installazione; prepara_docker; backup ;;
   restore)
     controlla_installazione; prepara_docker; restore "${1:-}" ;;
+  trasloco|migra)
+    controlla_installazione; prepara_docker; trasloco ;;
   remote)
     controlla_installazione; prepara_docker; remote
     configuratore_genera >/dev/null ;;

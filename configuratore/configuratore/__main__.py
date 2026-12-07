@@ -6,7 +6,8 @@ Uso (dentro il container):
     python -m configuratore configura   # configura i servizi via API
     python -m configuratore riepilogo   # stampa indirizzi e stato
     python -m configuratore backup
-    python -m configuratore ripristina <file>
+    python -m configuratore ripristina [--senza-env] <file>
+    python -m configuratore trasloco copia|riprendi …   # cambio di PC (vedi trasloco.py)
     python -m configuratore web         # configurazione dal browser (porta 8080)
     python -m configuratore leggero     # sui PC con poca memoria spegne i programmi pesanti
 """
@@ -124,7 +125,11 @@ def main(argv: list[str] | None = None) -> int:
     web = sotto.add_parser("web")
     web.add_argument("--porta", type=int, default=8080)
     rip = sotto.add_parser("ripristina")
+    rip.add_argument("--senza-env", action="store_true", help="solo i programmi, non il file .env")
     rip.add_argument("file")
+    tra = sotto.add_parser("trasloco")
+    tra.add_argument("azione", choices=["copia", "riprendi"])
+    tra.add_argument("argomenti", nargs="*")
     args = parser.parse_args(argv)
 
     if args.comando == "impostazioni":
@@ -154,6 +159,11 @@ def main(argv: list[str] | None = None) -> int:
         threading.Thread(target=sorveglia, args=(CARTELLA_MEDIABOX,), daemon=True, name="aggiornamenti").start()
         uvicorn.run(crea_app(CARTELLA_MEDIABOX), host="0.0.0.0", port=args.porta, log_level="warning")  # noqa: S104
         return 0
+
+    if args.comando == "trasloco":
+        from .trasloco import main as trasloco
+
+        return trasloco(CARTELLA_MEDIABOX, args.azione, args.argomenti)
 
     if args.comando == "hdhomerun":
         from .hdhomerun import main as cerca_hdhomerun
@@ -187,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.comando == "ripristina":
             from .backup import ripristina
 
-            ripristina(imp, CARTELLA_MEDIABOX, args.file)
+            ripristina(imp, CARTELLA_MEDIABOX, args.file, con_env=not args.senza_env)
     except ErroreMediabox as exc:
         exc.mostra()
         return 1
