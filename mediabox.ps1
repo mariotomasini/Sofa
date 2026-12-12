@@ -33,6 +33,7 @@ Uso: mediabox <comando>
   versione           mostra la versione installata e l'ultima disponibile
   backup             salva configurazioni e impostazioni nella cartella backup
   restore <file>     ripristina un backup
+  trasloco           prepara il cambio di PC: copia fresca della configurazione sul disco dei media
   remote             installa Tailscale per usare mediabox da fuori casa
   indirizzi          mostra gli indirizzi da aprire nel browser
   dischi             cerca i dischi collegati (anche USB) e mostra lo spazio libero
@@ -98,6 +99,45 @@ function Esegui-Ripristino([string]$File) {
     Invoca-Compose run --rm -T configuratore ripristina "backup/$nome" | Out-Host
     Aggiorna-Ip
     [void](Applica-Configurazione)
+}
+
+# Cambio di PC: copia fresca della configurazione sul disco dei media, controllata, poi mediabox si spegne
+function Esegui-Trasloco {
+    $cartella = (Leggi-Env "MEDIA_DIR" $script:EnvFile) -replace "/", "\"
+    Scrivi-Titolo "Trasloco su un altro PC"
+    if (-not (Test-CartellaMediaPronta)) {
+        Esci-ConErrore "Il disco con film e musica non è collegato: $cartella" "Ricollegalo e riprova: la configurazione si salva lì."
+    }
+    if (-not (Esegui-Backup)) { Esci-ConErrore "Il backup non è riuscito: non ho spento niente." "Leggi il messaggio qui sopra e riprova." }
+    $ultimo = Get-ChildItem -Path (Join-Path $cartella "$($script:CartellaTrasloco)\mediabox-backup-*.tar.gz") -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-10) } | Sort-Object Name -Descending | Select-Object -First 1
+    if (-not $ultimo) {
+        Esci-ConErrore "Non trovo la copia sul disco dei media ($cartella\$($script:CartellaTrasloco))." "Controlla che il disco non sia pieno, poi riprova."
+    }
+    Scrivi-Ok "Configurazione pronta sul disco: $($ultimo.FullName)"
+    Write-Host ""
+    if (Chiedi-SiNo "Spengo mediabox su questo PC? (consigliato: così sul disco non cambia più niente)" $true) {
+        Senza-Stderr { Invoca-Compose down *> $null }
+        Scrivi-Ok "mediabox spento"
+    }
+    Write-Host ""
+    Write-Host "  Ora:"
+    Write-Host "   1. spegni questo PC e stacca il disco di film e musica (prima 'Rimozione sicura');"
+    Write-Host "   2. collegalo al PC nuovo;"
+    Write-Host "   3. sul PC nuovo installa mediabox come la prima volta (installa.cmd, o ./install.sh su Linux)."
+    Write-Host "      L'installer trova la configurazione sul disco e riprende tutto da solo:"
+    Write-Host "      password, scelte, utenti, cronologia, indexer. Niente procedura guidata."
+    Write-Host ""
+    Write-Host "  Su questo PC i file restano: per riaccendere mediabox qui, scrivi: mediabox up"
+}
+
+# Ogni notte: se la copia sul disco ha più di un giorno, un backup nuovo (che la aggiorna)
+function Copia-TraslocoSeVecchia {
+    if (-not (Test-CartellaMediaPronta)) { return }
+    $cartella = Join-Path ((Leggi-Env "MEDIA_DIR" $script:EnvFile) -replace "/", "\") $script:CartellaTrasloco
+    $recente = Get-ChildItem -Path (Join-Path $cartella "mediabox-backup-*.tar.gz") -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -gt (Get-Date).AddHours(-20) }
+    if (-not $recente) { [void](Esegui-Backup) }
 }
 
 function Attiva-Remoto {
@@ -217,14 +257,19 @@ switch ($Comando.ToLower()) {
     "aggiorna-automatico" {
         # avviato ogni notte dall'attività pianificata
         Controlla-Installazione
-        if ((Leggi-Env "AGGIORNAMENTI_AUTOMATICI" $script:EnvFile) -eq "no") { exit 0 }
-        Scrivi-IntestazioneRegistro
         $registro = Join-Path $script:MediaboxDir "aggiornamenti.log"
+        if ((Leggi-Env "AGGIORNAMENTI_AUTOMATICI" $script:EnvFile) -eq "no") {
+            # la configurazione sul disco dei media, per il cambio di PC
+            try { Copia-TraslocoSeVecchia *>> $registro } catch { }
+            exit 0
+        }
+        Scrivi-IntestazioneRegistro
         Senza-Stderr { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:MediaboxDir "mediabox.ps1") update *>> $registro }
         $fase = ""
         try { $fase = (Get-Content (Join-Path $script:MediaboxDir "aggiornamento.stato") -Raw | ConvertFrom-Json).fase } catch { $fase = "" }
         if ($fase -eq "fatto") { Invia-Ntfy "mediabox aggiornato alla versione $(Leggi-VersioneInstallata)." }
         elseif ($fase -eq "errore") { Invia-Ntfy "L'aggiornamento di mediabox non è riuscito: apri le impostazioni (/impostazioni) per vedere perché." }
+        try { Copia-TraslocoSeVecchia *>> $registro } catch { }
     }
     "versione" {
         Controlla-Installazione
@@ -234,6 +279,7 @@ switch ($Comando.ToLower()) {
     }
     "backup" { Controlla-Installazione; [void](Esegui-Backup) }
     "restore" { Controlla-Installazione; Esegui-Ripristino ($Altri | Select-Object -First 1) }
+    { $_ -in "trasloco", "migra" } { Controlla-Installazione; Esegui-Trasloco }
     "remote" { Controlla-Installazione; Attiva-Remoto; Genera-File | Out-Null }
     "indirizzi" {
         Controlla-Installazione; Aggiorna-Ip; Costruisci-Configuratore

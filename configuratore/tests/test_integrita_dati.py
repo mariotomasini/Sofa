@@ -7,6 +7,7 @@ cancella le configurazioni dei servizi. Questi test proteggono entrambe le cose.
 from __future__ import annotations
 
 import io
+import json
 import os
 import stat
 import tarfile
@@ -217,3 +218,117 @@ def test_nomi_pericolosi():
     assert backup.nomi_pericolosi([".env", "volumi/a/b.txt", "volumi/a", "volumi"]) == []
     assert backup.nomi_pericolosi(["volumi/../x", "/abs", "C:/win", "a/../../b", "volumi/a/..\\..\\b"]) == [
         "volumi/../x", "/abs", "C:/win", "a/../../b", "volumi/a/..\\..\\b"]
+
+
+# --- trasloco su un altro PC ------------------------------------------------------------
+
+
+def test_il_backup_lascia_una_copia_sul_disco_dei_media(ambiente, tmp_path, monkeypatch):
+    from configuratore import trasloco
+
+    volumi, mediabox, _ = ambiente
+    dati = tmp_path / "dati"
+    dati.mkdir()
+    (dati / trasloco.SEGNO_DISCO).write_text("x")
+    monkeypatch.setattr(trasloco, "RADICE_DATI", dati)
+    (mediabox / ".env.example").write_text("IMG_RADARR=radarr:1\n")
+    imp = Impostazioni({"PUID": str(os.getuid()), "PGID": str(os.getgid()), "HOST_IP": "192.168.1.5"})
+    file = backup.backup(imp, mediabox)
+    copia = dati / trasloco.CARTELLA / file.name
+    assert copia.read_bytes() == file.read_bytes()
+    assert (dati / trasloco.CARTELLA / trasloco.LEGGIMI).exists()
+    assert json.loads((dati / trasloco.CARTELLA / trasloco.INFO).read_text())["file"] == file.name
+    with tarfile.open(copia) as tar:
+        assert {".env", backup.ESEMPIO_NEL_BACKUP} <= set(tar.getnames())
+    # ne restano solo le ultime
+    for i in range(5):
+        altro = _archivio(tmp_path / f"mediabox-backup-2030-01-0{i + 1}_0000.tar.gz", {".env": b"A=1\n"})
+        trasloco.copia_sul_disco(imp, mediabox, radice=dati, file=altro)
+    rimaste = [p.name for p in trasloco.copie(dati / trasloco.CARTELLA)]
+    assert len(rimaste) == trasloco.QUANTI and rimaste[0] == "mediabox-backup-2030-01-05_0000.tar.gz"
+    assert not list((dati / trasloco.CARTELLA).glob(".*parziale"))
+
+
+def test_senza_disco_dei_media_nessuna_copia(ambiente, tmp_path, monkeypatch):
+    from configuratore import trasloco
+
+    _, mediabox, _ = ambiente
+    dati = tmp_path / "dati"  # cartella senza il segno: disco scollegato
+    dati.mkdir()
+    file = _archivio(tmp_path / "mediabox-backup-2030-01-01_0000.tar.gz", {".env": b"A=1\n"})
+    assert trasloco.copia_sul_disco(Impostazioni(), mediabox, radice=dati, file=file) is None
+    assert not (dati / trasloco.CARTELLA).exists()
+
+
+def test_sul_pc_nuovo_si_riprendono_le_scelte_ma_non_quelle_del_pc(tmp_path):
+    from configuratore import trasloco
+
+    mediabox = tmp_path / "mediabox"
+    mediabox.mkdir()
+    (mediabox / ".env.example").write_text(
+        "# commento\nADMIN_PASSWORD=\nRADARR_API_KEY=\nPUID=1000\nMEDIA_DIR=/srv/mediabox/dati\n"
+        "VAAPI=no\nNUOVA_VOCE=predefinita\nIMG_RADARR=radarr:2\nIMG_JELLYFIN=jellyfin:2\nIMG_SONARR=sonarr:2\n")
+    vecchio_env = (
+        "ADMIN_PASSWORD=segreta\nRADARR_API_KEY=chiave-vecchia\nPUID=1001\nMEDIA_DIR=/mnt/vecchio/mediabox\n"
+        "VAAPI=si\nHOST_IP=192.168.1.9\nTAILSCALE_IP=100.1.2.3\nWITH_SONARR=si\nNTFY_TOPIC=casa\n"
+        "IMG_RADARR=radarr:1\nIMG_JELLYFIN=jellyfin:mia\n")
+    file = _archivio(tmp_path / "mediabox-backup-2030-01-01_0000.tar.gz", {
+        ".env": vecchio_env.encode(),
+        "env.example": b"IMG_RADARR=radarr:1\nIMG_JELLYFIN=jellyfin:1\n",
+    })
+    assert trasloco.riprendi(mediabox, str(file), "/mnt/nuovo/mediabox") == 0
+    env = leggi_env(mediabox / ".env")
+    assert env["ADMIN_PASSWORD"] == "segreta" and env["RADARR_API_KEY"] == "chiave-vecchia"
+    assert env["WITH_SONARR"] == "si" and env["NTFY_TOPIC"] == "casa"
+    assert env["MEDIA_DIR"] == "/mnt/nuovo/mediabox"
+    # quelle del PC restano da rilevare
+    assert env["PUID"] == "1000" and env["VAAPI"] == "no"
+    assert "HOST_IP" not in env and "TAILSCALE_IP" not in env
+    # voci nuove con il loro valore; versioni dei programmi nuove, salvo quelle cambiate a mano
+    assert env["NUOVA_VOCE"] == "predefinita"
+    assert env["IMG_RADARR"] == "radarr:2" and env["IMG_JELLYFIN"] == "jellyfin:mia" and env["IMG_SONARR"] == "sonarr:2"
+    assert stat.S_IMODE((mediabox / ".env").stat().st_mode) == 0o600
+    assert (mediabox / ".env").read_text().startswith("# commento\n")
+
+
+def test_riprendi_rifiuta_un_backup_senza_password(tmp_path):
+    from configuratore import trasloco
+
+    mediabox = tmp_path / "mediabox"
+    mediabox.mkdir()
+    (mediabox / ".env.example").write_text("ADMIN_PASSWORD=\n")
+    file = _archivio(tmp_path / "b.tar.gz", {".env": b"ADMIN_PASSWORD=\n"})
+    with pytest.raises(ErroreMediabox, match="password"):
+        trasloco.riprendi(mediabox, str(file), "/mnt/x")
+    assert not (mediabox / ".env").exists()
+
+
+def test_ripristino_senza_env_rimette_solo_i_programmi(ambiente, tmp_path):
+    volumi, mediabox, _ = ambiente
+    file = _archivio(tmp_path / "b.tar.gz", {".env": b"ADMIN_PASSWORD=vecchia\n",
+                                              "volumi/radarr_config/config.xml": b"DAL PC DI PRIMA"})
+    backup.ripristina(Impostazioni(), mediabox, str(file), con_env=False)
+    assert (volumi / "radarr_config" / "config.xml").read_text() == "DAL PC DI PRIMA"
+    assert (mediabox / ".env").read_text() == "ADMIN_PASSWORD=attuale\n"
+
+
+def test_ripristino_da_un_altro_pc_tiene_utente_e_hardware_di_questo(ambiente, tmp_path):
+    _, mediabox, _ = ambiente
+    (mediabox / ".env").write_text("ADMIN_PASSWORD=attuale\nPUID=1000\nVAAPI=no\nHOST_IP=10.0.0.2\n")
+    file = _archivio(tmp_path / "b.tar.gz", {
+        ".env": b"ADMIN_PASSWORD=vecchia\nPUID=1001\nVAAPI=si\nHOST_IP=10.0.0.9\nWITH_SONARR=si\n"})
+    backup.ripristina(Impostazioni(), mediabox, str(file))
+    env = leggi_env(mediabox / ".env")
+    assert env["ADMIN_PASSWORD"] == "vecchia" and env["WITH_SONARR"] == "si"
+    assert env["PUID"] == "1000" and env["VAAPI"] == "no" and env["HOST_IP"] == "10.0.0.2"
+
+
+def test_i_file_dell_utente_di_prima_passano_a_quello_nuovo(tmp_path, monkeypatch):
+    cambiati = {}
+    monkeypatch.setattr(os, "lchown", lambda p, u, g: cambiati.__setitem__(os.path.basename(p), (u, g)))
+    (tmp_path / "a").write_text("x")
+    backup._riassegna_proprietari(tmp_path, (os.getuid(), os.getgid()), (4242, 4343))
+    assert cambiati == {"a": (4242, 4343)}
+    cambiati.clear()
+    backup._riassegna_proprietari(tmp_path, (1, 1), (1, 1))
+    assert cambiati == {}

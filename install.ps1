@@ -10,6 +10,8 @@ param(
     [switch]$WithSonarr,
     [switch]$WithAnime,
     [switch]$WithLidarr,
+    # installazione da zero, anche se su un disco c'è la configurazione di un altro PC
+    [switch]$Nuova,
     [string]$Cartella = "C:\Mediabox"
 )
 
@@ -27,6 +29,7 @@ if (-not $identita.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrat
     if ($WithSonarr) { $argomenti += "-WithSonarr" }
     if ($WithAnime) { $argomenti += "-WithAnime" }
     if ($WithLidarr) { $argomenti += "-WithLidarr" }
+    if ($Nuova) { $argomenti += "-Nuova" }
     Start-Process powershell.exe -Verb RunAs -ArgumentList $argomenti
     exit 0
 }
@@ -83,6 +86,7 @@ if ($LASTEXITCODE -ne 0) {
     if ($WithSonarr) { $comando += " -WithSonarr" }
     if ($WithAnime) { $comando += " -WithAnime" }
     if ($WithLidarr) { $comando += " -WithLidarr" }
+    if ($Nuova) { $comando += " -Nuova" }
     Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce" -Name "mediabox" -Value $comando
     Scrivi-Avviso "Serve un riavvio del PC: lo faccio tra 2 minuti. Salva quello che hai aperto."
     Scrivi-Info "Dopo il riavvio accedi a Windows e accetta la richiesta di permessi: l'installazione continua da sola."
@@ -127,6 +131,13 @@ foreach ($nome in @("settings-store.json", "settings.json")) {
 # --- 4. File .env ---------------------------------------------------------------------------
 Scrivi-Titolo "Preparo la configurazione"
 if (-not (Test-Path $script:EnvFile)) { Copy-Item (Join-Path $Cartella ".env.example") $script:EnvFile }
+# Cambio di PC: la configurazione di prima è sul disco di film e musica? Allora si riprende quella
+if (-not (Leggi-Env "ADMIN_PASSWORD" $script:EnvFile) -and -not $Nuova) {
+    Scrivi-Info "Cerco sui dischi collegati la configurazione di un mediabox di prima…"
+    $trasloco = Trova-Trasloco
+    if ($trasloco) { Riprendi-Trasloco $trasloco }
+    else { Scrivi-Info "Nessuna configurazione di prima: installazione nuova" }
+}
 foreach ($chiave in @("RADARR_API_KEY", "PROWLARR_API_KEY", "SONARR_API_KEY", "LIDARR_API_KEY", "IMPOSTAZIONI_SEGRETO")) {
     if (-not (Leggi-Env $chiave $script:EnvFile)) { Scrivi-Env $chiave (Nuova-ChiaveCasuale) $script:EnvFile }
 }

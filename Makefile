@@ -52,3 +52,4 @@ test-configuratore:
 test-bash:
 	bash tests/test_aggiorna.sh
 	bash tests/test_disco.sh
+	bash tests/test_trasloco.sh

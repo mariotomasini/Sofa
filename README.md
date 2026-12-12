@@ -38,9 +38,10 @@ Con mediabox puoi:
 12. [Usare mediabox fuori casa](#usare-mediabox-fuori-casa)
 13. [Il comando mediabox](#il-comando-mediabox)
 14. [Backup](#backup)
-15. [Dove sono i file](#dove-sono-i-file)
-16. [Risoluzione dei problemi](#risoluzione-dei-problemi)
-17. [Per chi vuole mettere le mani nel codice](#per-chi-vuole-mettere-le-mani-nel-codice)
+15. [Cambiare PC](#cambiare-pc)
+16. [Dove sono i file](#dove-sono-i-file)
+17. [Risoluzione dei problemi](#risoluzione-dei-problemi)
+18. [Per chi vuole mettere le mani nel codice](#per-chi-vuole-mettere-le-mani-nel-codice)
 
 ---
 
@@ -93,6 +94,8 @@ L'installer non fa domande nel terminale (a parte la password del tuo utente, pe
 ![Procedura guidata nel browser](docs/configurazione.png)
 
 La prima volta ci vogliono **10-20 minuti**, a seconda della connessione.
+
+**Cambi PC?** Se colleghi il disco di film e musica di un mediabox di prima, l'installer trova la sua configurazione e la riprende da solo, senza procedura guidata: vedi [Cambiare PC](#cambiare-pc).
 
 Puoi rilanciare `./install.sh` quando vuoi: non cancella nulla e sistema quello che manca. Se è già configurato, la procedura nel browser non si riapre. mediabox viene installato in `/opt/mediabox`.
 
@@ -736,6 +739,7 @@ Su Linux scrivilo in un terminale; su Windows in PowerShell o nel Prompt dei com
 | `mediabox versione` | mostra la versione installata e l'ultima disponibile |
 | `mediabox backup` | crea un backup |
 | `mediabox restore <file>` | ripristina un backup |
+| `mediabox trasloco` | prepara il cambio di PC: copia fresca della configurazione sul disco dei media, poi spegne mediabox |
 | `mediabox remote` | mostra il link per accedere a Tailscale (accesso da fuori casa) |
 | `mediabox indirizzi` | mostra gli indirizzi da aprire nel browser |
 
@@ -755,11 +759,43 @@ Il comando crea un file in `/opt/mediabox/backup/` (Windows: `C:\Mediabox\backup
 
 **I film non sono inclusi**, perché sono troppo grandi: per quelli usa un disco esterno.
 
-Copia il backup su una chiavetta. Per ripristinarlo, anche su un PC nuovo dopo aver installato mediabox:
+Ogni backup lascia anche una copia nella cartella dei media, in `configurazione-mediabox/` (restano le ultime 3; nella cartella `backup/` le ultime 7). mediabox ne fa uno da solo **ogni notte** (verso le 4:30, i servizi si fermano per un minuto) e **prima di ogni aggiornamento**: così il disco di film e musica ha sempre la configurazione del giorno prima, anche se il PC si rompe all'improvviso.
+
+Per ripristinare un backup a mano, anche su un PC nuovo dopo aver installato mediabox:
 
 ```bash
 mediabox restore /percorso/mediabox-backup-AAAA-MM-GG_HHMM.tar.gz
 ```
+
+---
+
+## Cambiare PC
+
+La configurazione di mediabox viaggia con il disco di film e musica: sul PC nuovo si installano solo i programmi, tutto il resto si riprende dal disco.
+
+**Sul PC di adesso**, prima di staccare il disco:
+
+```bash
+mediabox trasloco
+```
+
+Fa un backup fresco nella cartella `configurazione-mediabox/` del disco dei media, controlla che si possa aprire e ti chiede se spegnere mediabox (consigliato: così sul disco non cambia più niente). Se il PC di adesso non si accende più, va bene lo stesso: sul disco c'è la copia della notte prima.
+
+**Sul PC nuovo**, collega il disco e installa mediabox come la prima volta (`./install.sh` su Linux, `installa.cmd` su Windows). L'installer:
+
+1. trova la cartella `configurazione-mediabox` sui dischi collegati. Su Linux, se il disco è attaccato ma non montato (Ubuntu Server non monta da solo i dischi USB), lo prova in sola lettura e, se c'è la configurazione, lo monta in `/mnt/<nome del disco>` anche ai prossimi avvii (riga in `/etc/fstab`, con `nofail`: senza disco il PC parte lo stesso);
+2. riprende **password, scelte, chiavi, notifiche, utenti e cronologia di Jellyfin, indexer di Prowlarr, film e serie seguiti, download in corso, cronologia di Cerca**: niente procedura guidata;
+3. rileva di nuovo solo quello che dipende dal PC: utente, indirizzo IP, scheda grafica, tuner, memoria. La cartella dei media diventa quella dove ha trovato il disco, anche se ora ha un'altra lettera o un altro nome;
+4. se sul disco (formattato in Linux) i file erano di un utente con un altro numero, li passa al tuo.
+
+Funziona anche tra Windows e Linux, in tutte e due le direzioni. Restano da rifare a mano solo:
+
+- **Tailscale** (accesso da fuori casa): accedi di nuovo da `/impostazioni` → *Fuori casa* o con `mediabox remote`;
+- su Windows, l'**accesso automatico** a Windows (vedi [Accensione automatica su Windows](#accensione-automatica-su-windows)).
+
+Le app (Jellyfin sulla TV, Amperfy, Symfonium…) usano `mediabox.local`: se il PC nuovo ha un altro indirizzo IP e le avevi impostate con l'IP, aggiornalo nell'app.
+
+Vuoi installare da zero anche se il disco ha la configurazione di prima? `./install.sh --nuova` (su Windows `installa.cmd -Nuova`).
 
 ---
 
@@ -774,6 +810,7 @@ mediabox restore /percorso/mediabox-backup-AAAA-MM-GG_HHMM.tar.gz
 | Registrazioni TV | `.../media/registrazioni` | `...\media\registrazioni` |
 | Download in corso | `.../downloads` | `...\downloads` |
 | Impostazioni (`.env`) | `/opt/mediabox/.env` | `C:\Mediabox\.env` |
+| Copia della configurazione per il cambio di PC | `.../configurazione-mediabox` | `...\configurazione-mediabox` |
 
 I film vengono rinominati come `Titolo (Anno) [tmdbid-123]/Titolo (Anno) Qualità.mkv`, così Jellyfin li riconosce sempre.
 

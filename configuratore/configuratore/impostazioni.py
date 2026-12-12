@@ -42,12 +42,10 @@ def scrivi_atomico(file: Path, testo: str, modo: int | None = None) -> None:
         raise
 
 
-def leggi_env(percorso: Path) -> dict[str, str]:
-    """Legge un file .env semplice (CHIAVE=valore, commenti con #)."""
+def analizza_env(testo: str) -> dict[str, str]:
+    """Legge il testo di un file .env semplice (CHIAVE=valore, commenti con #)."""
     valori: dict[str, str] = {}
-    if not percorso.exists():
-        return valori
-    for riga in percorso.read_text(encoding="utf-8-sig").splitlines():
+    for riga in testo.splitlines():
         riga = riga.strip()
         if not riga or riga.startswith("#") or "=" not in riga:
             continue
@@ -58,6 +56,13 @@ def leggi_env(percorso: Path) -> dict[str, str]:
             valore = valore[1:-1]
         valori[chiave.strip()] = valore
     return valori
+
+
+def leggi_env(percorso: Path) -> dict[str, str]:
+    """Legge un file .env semplice (CHIAVE=valore, commenti con #)."""
+    if not percorso.exists():
+        return {}
+    return analizza_env(percorso.read_text(encoding="utf-8-sig"))
 
 
 def _si(valore: str) -> bool:

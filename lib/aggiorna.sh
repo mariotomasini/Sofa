@@ -134,6 +134,8 @@ aggiorna_servizi() {
     }
   fi
   pulisci_versioni_vecchie
+  # il backup di prima dell'aggiornamento anche sul disco dei media (per il cambio di PC)
+  compose run --rm -T configuratore trasloco copia >/dev/null 2>&1 || true
   rm -f "$MEDIABOX_DIR/generato/aggiornamento.json"
   stato_aggiornamento fatto "mediabox aggiornato alla versione $(versione_installata)."
   ok "mediabox aggiornato alla versione $(versione_installata)"

@@ -136,6 +136,8 @@ function Aggiorna-Servizi {
         }
     }
     Pulisci-VersioniVecchie
+    # il backup di prima dell'aggiornamento anche sul disco dei media (per il cambio di PC)
+    Senza-Stderr { Invoca-Compose run --rm -T configuratore trasloco copia *> $null }
     Remove-Item (Join-Path $script:MediaboxDir "generato\aggiornamento.json") -Force -ErrorAction SilentlyContinue
     Scrivi-StatoAggiornamento "fatto" "mediabox aggiornato alla versione $(Leggi-VersioneInstallata)."
     Scrivi-Ok "mediabox aggiornato alla versione $(Leggi-VersioneInstallata)"

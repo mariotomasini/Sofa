@@ -226,6 +226,7 @@ function Applica-Configurazione {
     if (-not (Test-CartellaMediaPronta)) {
         Esci-ConErrore "Il disco con film e musica non è collegato: $(Leggi-Env "MEDIA_DIR" $script:EnvFile)" "Ricollegalo: mediabox riparte da solo. La cartella scelta resta questa."
     }
+    Ripristina-VolumiTrasloco
     Invoca-Compose run --rm --remove-orphans -T configuratore prepara | Out-Host
     # la pagina della configurazione passa a Caddy (/impostazioni): libera la porta
     Ferma-ProceduraWeb
@@ -462,4 +463,59 @@ function Controlla-Disco {
     if (Test-Path $stato) { return }
     [System.IO.File]::WriteAllText($stato, (Get-Date -Format "yyyy-MM-ddTHH:mm:ss"), $Utf8SenzaBom)
     Invia-Ntfy "Il disco di film e musica non è collegato ($cartella). Ho messo in pausa i programmi che lo usano: ricollegalo e ripartono da soli. La cartella scelta resta quella."
+}
+
+# --- Trasloco su un altro PC ---------------------------------------------------------------------
+# Ogni backup lascia una copia nella cartella dei media (configurazione-mediabox\): la configurazione
+# viaggia con il disco di film e musica. Sul PC nuovo l'installer la trova e riprende tutto da lì.
+$script:CartellaTrasloco = "configurazione-mediabox"
+$script:TraslocoDaRipristinare = ".trasloco-da-ripristinare"
+
+# Il backup per il trasloco più recente sui dischi collegati ($null se non c'è)
+function Trova-Trasloco {
+    $trovati = @()
+    foreach ($disco in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
+        if (-not $disco.Root -or -not (Test-Path -LiteralPath $disco.Root)) { continue }
+        foreach ($livello in @("", "*\", "*\*\")) {
+            $trovati += @(Get-ChildItem -Path (Join-Path $disco.Root "$livello$($script:CartellaTrasloco)\mediabox-backup-*.tar.gz") `
+                -File -Force -ErrorAction SilentlyContinue)
+        }
+    }
+    # il più recente: il nome contiene data e ora
+    return ($trovati | Sort-Object Name -Descending | Select-Object -First 1)
+}
+
+# Sul PC nuovo: riprende il .env dal backup trovato sul disco; i volumi si rimettono in Applica-Configurazione
+function Riprendi-Trasloco($File) {
+    $cartellaMedia = Split-Path (Split-Path $File.FullName -Parent) -Parent
+    Scrivi-Titolo "Riprendo mediabox dal disco"
+    Scrivi-Info "Trovata la configurazione di prima: $($File.FullName)"
+    Costruisci-Configuratore
+    & docker run --rm -v "$($script:MediaboxDir):/mediabox" -v "$($File.DirectoryName):/trasloco:ro" `
+        mediabox/configuratore:locale trasloco riprendi "/trasloco/$($File.Name)" ($cartellaMedia -replace "\\", "/") | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        Esci-ConErrore "Non riesco a riprendere la configurazione dal disco." `
+            "Per installare da zero, senza riprenderla: installa.cmd -Nuova (o install.ps1 -Nuova)"
+    }
+    $copiaFoto = Leggi-Env "FOTO_COPIA_DIR" $script:EnvFile
+    if ($copiaFoto -and -not (Test-Path -LiteralPath ($copiaFoto -replace "/", "\"))) {
+        Scrivi-Avviso "La copia notturna delle foto andava in $copiaFoto, che qui non c'è: la tolgo (rimettila da /impostazioni)."
+        Scrivi-Env "FOTO_COPIA_DIR" "" $script:EnvFile
+    }
+    [System.IO.File]::WriteAllText((Join-Path $script:MediaboxDir $script:TraslocoDaRipristinare),
+        "/data/$($script:CartellaTrasloco)/$($File.Name)`n", $Utf8SenzaBom)
+    Scrivi-Ok "Niente procedura guidata: password e scelte sono quelle del PC di prima"
+}
+
+# Dentro Applica-Configurazione, con il docker-compose giusto e i programmi ancora spenti
+function Ripristina-VolumiTrasloco {
+    $flag = Join-Path $script:MediaboxDir $script:TraslocoDaRipristinare
+    if (-not (Test-Path $flag)) { return }
+    Scrivi-Titolo "Rimetto le configurazioni dei programmi dal PC di prima"
+    Scrivi-Info "Utenti e cronologia di Jellyfin, indexer, film seguiti, download in corso…"
+    Invoca-Compose run --rm --remove-orphans -T configuratore ripristina --senza-env ((Get-Content $flag -Raw).Trim()) | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        Esci-ConErrore "Non riesco a rimettere le configurazioni dei programmi." "Ricollega il disco e rilancia l'installazione: riprende da qui."
+    }
+    Remove-Item $flag -Force
 }
