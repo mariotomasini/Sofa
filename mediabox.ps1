@@ -96,7 +96,13 @@ function Esegui-Ripristino([string]$File) {
     if ((Split-Path $assoluto -Parent) -ne $cartellaBackup) { Copy-Item $assoluto (Join-Path $cartellaBackup $nome) -Force }
     if (-not (Chiedi-SiNo "Il ripristino sostituisce le configurazioni attuali (non i film). Continuo?" $false)) { return }
     Senza-Stderr { Invoca-Compose stop *> $null }
-    Invoca-Compose run --rm -T configuratore ripristina "backup/$nome" | Out-Host
+    # prima il .env, poi docker-compose.yml rigenerato: così esistono i volumi di tutti i programmi
+    # del backup, anche quelli che su questo PC non erano accesi (se no ripartivano vuoti)
+    Invoca-Compose run --rm -T configuratore ripristina --solo-env "backup/$nome" | Out-Host
+    if ($LASTEXITCODE -ne 0) { Esci-ConErrore "Il ripristino non è riuscito: non ho toccato le configurazioni dei programmi." "Leggi il messaggio qui sopra." }
+    Genera-File
+    Invoca-Compose run --rm --remove-orphans -T configuratore ripristina --senza-env "backup/$nome" | Out-Host
+    if ($LASTEXITCODE -ne 0) { Esci-ConErrore "Il ripristino dei programmi non è riuscito." "Leggi il messaggio qui sopra e riprova: mediabox restore backup\$nome" }
     Aggiorna-Ip
     [void](Applica-Configurazione)
 }

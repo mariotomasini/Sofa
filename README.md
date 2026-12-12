@@ -754,7 +754,7 @@ mediabox backup
 Il comando crea un file in `/opt/mediabox/backup/` (Windows: `C:\Mediabox\backup\`) con:
 
 - le impostazioni di mediabox (`.env`, che contiene anche la password);
-- la configurazione di tutti i servizi;
+- la configurazione di tutti i servizi (con Immich anche il database delle foto: album, volti, account);
 - la cronologia di Cerca.
 
 **I film non sono inclusi**, perché sono troppo grandi: per quelli usa un disco esterno.
@@ -766,6 +766,8 @@ Per ripristinare un backup a mano, anche su un PC nuovo dopo aver installato med
 ```bash
 mediabox restore /percorso/mediabox-backup-AAAA-MM-GG_HHMM.tar.gz
 ```
+
+Il ripristino rimette anche i programmi che sul PC nuovo non avevi ancora acceso (per esempio Sonarr o Lidarr), con le loro configurazioni. Restano invece di questo PC utente, indirizzo, scheda grafica, tuner, cartella dei media e porta.
 
 ---
 

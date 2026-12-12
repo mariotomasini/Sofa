@@ -838,3 +838,7 @@ services:
       # l'accesso a Telegram: senza, sul PC nuovo bisognerebbe rifarlo
       - tgarr_session:/volumi/tgarr_session
 {%- endif %}
+{%- if immich %}
+      # il database delle foto (album, volti, account): le foto stanno nella cartella dei media
+      - immich_db:/volumi/immich_db
+{%- endif %}

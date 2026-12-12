@@ -332,3 +332,26 @@ def test_i_file_dell_utente_di_prima_passano_a_quello_nuovo(tmp_path, monkeypatc
     cambiati.clear()
     backup._riassegna_proprietari(tmp_path, (1, 1), (1, 1))
     assert cambiati == {}
+
+
+def test_restore_a_mano_su_un_pc_nuovo_rimette_anche_i_programmi_non_ancora_accesi(ambiente, tmp_path):
+    volumi, mediabox, _ = ambiente
+    (mediabox / ".env").write_text("PIATTAFORMA=linux\nMEDIA_DIR=/srv/nuovo\nHTTP_PORT=8080\nWITH_LIDARR=no\n")
+    vecchio = b"PIATTAFORMA=windows\nMEDIA_DIR=D:\\Mediabox\nHTTP_PORT=80\nWITH_LIDARR=si\nRADARR_API_KEY=vecchia\n"
+    file = _archivio(tmp_path / "b.tar.gz", {".env": vecchio, "volumi/radarr_config/config.xml": b"DAL BACKUP",
+                                              "volumi/lidarr_config/config.xml": b"LIDARR"})
+    # primo passo: solo il .env, i programmi non si toccano
+    backup.ripristina(Impostazioni(), mediabox, str(file), solo_env=True)
+    valori = leggi_env(mediabox / ".env")
+    assert valori["WITH_LIDARR"] == "si"
+    assert valori["RADARR_API_KEY"] == "vecchia"
+    assert valori["PIATTAFORMA"] == "linux"
+    assert valori["MEDIA_DIR"] == "/srv/nuovo"
+    assert valori["HTTP_PORT"] == "8080"
+    assert (volumi / "radarr_config" / "config.xml").read_text() == "ATTUALE"
+    # docker-compose.yml rigenerato: ora il volume di Lidarr c'è
+    (volumi / "lidarr_config").mkdir()
+    backup.ripristina(Impostazioni(valori), mediabox, str(file), con_env=False)
+    assert (volumi / "lidarr_config" / "config.xml").read_text() == "LIDARR"
+    assert (volumi / "radarr_config" / "config.xml").read_text() == "DAL BACKUP"
+    assert leggi_env(mediabox / ".env") == valori

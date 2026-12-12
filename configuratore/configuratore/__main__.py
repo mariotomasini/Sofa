@@ -6,7 +6,7 @@ Uso (dentro il container):
     python -m configuratore configura   # configura i servizi via API
     python -m configuratore riepilogo   # stampa indirizzi e stato
     python -m configuratore backup
-    python -m configuratore ripristina [--senza-env] <file>
+    python -m configuratore ripristina [--senza-env | --solo-env] <file>
     python -m configuratore trasloco copia|riprendi …   # cambio di PC (vedi trasloco.py)
     python -m configuratore web         # configurazione dal browser (porta 8080)
     python -m configuratore leggero     # sui PC con poca memoria spegne i programmi pesanti
@@ -126,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     web.add_argument("--porta", type=int, default=8080)
     rip = sotto.add_parser("ripristina")
     rip.add_argument("--senza-env", action="store_true", help="solo i programmi, non il file .env")
+    rip.add_argument("--solo-env", action="store_true", help="solo il file .env, non i programmi")
     rip.add_argument("file")
     tra = sotto.add_parser("trasloco")
     tra.add_argument("azione", choices=["copia", "riprendi"])
@@ -197,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.comando == "ripristina":
             from .backup import ripristina
 
-            ripristina(imp, CARTELLA_MEDIABOX, args.file, con_env=not args.senza_env)
+            ripristina(imp, CARTELLA_MEDIABOX, args.file, con_env=not args.senza_env, solo_env=args.solo_env)
     except ErroreMediabox as exc:
         exc.mostra()
         return 1
