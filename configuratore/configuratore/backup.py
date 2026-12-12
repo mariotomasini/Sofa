@@ -26,6 +26,9 @@ CHIAVI_DEL_PC = (
     "PIATTAFORMA", "PUID", "PGID", "HOST_IP", "NOME_HOST", "TAILSCALE_IP", "TAILSCALE_HOST",
     "VAAPI", "RENDER_GID", "DVB", "MEMORIA_GB",
 )
+# Col ripristino a mano ("mediabox restore") restano di questo PC anche cartelle e porta: un
+# backup da Windows (MEDIA_DIR=D:\Mediabox) non vale su Linux. Il trasloco le rileva da sé.
+CHIAVI_DEL_PC_RIPRISTINO = (*CHIAVI_DEL_PC, "MEDIA_DIR", "HTTP_PORT", "FOTO_COPIA_DIR")
 # Nel backup anche l'.env.example di quella versione: così, riprendendolo con una versione più
 # nuova, si capisce quali versioni dei programmi (IMG_*) erano state cambiate a mano.
 ESEMPIO_NEL_BACKUP = "env.example"
@@ -149,9 +152,12 @@ def _riassegna_proprietari(radice: Path, vecchi: tuple[int, int], nuovi: tuple[i
                 pass  # su Windows (o senza permessi) i proprietari non contano
 
 
-def ripristina(imp: Impostazioni, cartella_mediabox: Path, file: str, con_env: bool = True) -> None:
+def ripristina(imp: Impostazioni, cartella_mediabox: Path, file: str, con_env: bool = True,
+               solo_env: bool = False) -> None:
     """Rimette impostazioni e configurazioni dei programmi. Con con_env=False solo i programmi
-    (il .env l'ha già ripreso l'installer, con "trasloco riprendi")."""
+    (il .env l'ha già ripreso l'installer, con "trasloco riprendi"). Con solo_env=True solo il
+    .env: "mediabox restore" poi rigenera docker-compose.yml, così esistono i volumi di tutti i
+    programmi del backup, anche quelli che su questo PC non erano accesi, e li rimette."""
     percorso = Path(file)
     if not percorso.is_absolute():
         # il comando mediabox passa il percorso relativo alla cartella di mediabox
@@ -161,6 +167,8 @@ def ripristina(imp: Impostazioni, cartella_mediabox: Path, file: str, con_env: b
         vecchi = analizza_env(leggi_testo(tar, ".env") or "")
         volumi = {n.split("/")[1] for n in nomi if n.startswith("volumi/") and n.count("/") >= 1}
         volumi.discard("")
+        if solo_env:
+            volumi = set()
         for volume in volumi:
             destinazione = RADICE_VOLUMI / volume
             if not destinazione.exists():
@@ -175,12 +183,13 @@ def ripristina(imp: Impostazioni, cartella_mediabox: Path, file: str, con_env: b
         for m in tar.getmembers():
             if m.name == ".env" and con_env:
                 membri.append(m)
-            elif m.name.startswith("volumi/") and (RADICE_VOLUMI / m.name.split("/")[1]).exists():
+            elif m.name.startswith("volumi/") and m.name.split("/")[1] in volumi \
+                    and (RADICE_VOLUMI / m.name.split("/")[1]).exists():
                 membri.append(m)
         # le impostazioni del PC di adesso (utente, rete, scheda grafica), prima di sovrascrivere il .env
         attuali = analizza_env((cartella_mediabox / ".env").read_text(encoding="utf-8-sig")) \
             if (cartella_mediabox / ".env").exists() else {}
-        del_pc = {k: attuali[k] for k in CHIAVI_DEL_PC if attuali.get(k) and attuali[k] != vecchi.get(k)}
+        del_pc = {k: attuali[k] for k in CHIAVI_DEL_PC_RIPRISTINO if attuali.get(k) and attuali[k] != vecchi.get(k)}
         # .env torna nella cartella di mediabox, i volumi in /volumi
         for m in membri:
             if m.name == ".env":
@@ -193,7 +202,7 @@ def ripristina(imp: Impostazioni, cartella_mediabox: Path, file: str, con_env: b
 
         aggiorna_env(cartella_mediabox / ".env", del_pc)
         os.chmod(cartella_mediabox / ".env", 0o600)
-        info("Utente, rete e scheda grafica restano quelli di questo PC")
+        info("Utente, rete, scheda grafica e cartella dei media restano quelli di questo PC")
     nuovi = attuali if con_env else imp.valori
     try:
         da = (int(vecchi.get("PUID") or 1000), int(vecchi.get("PGID") or 1000))

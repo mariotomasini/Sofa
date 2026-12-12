@@ -117,7 +117,14 @@ restore() {
   fi
   chiedi_si_no "Il ripristino sostituisce le configurazioni attuali (non i film). Continuo?" n || exit 0
   compose stop >/dev/null
-  compose run --rm -T configuratore ripristina "backup/$nome"
+  # prima il .env, poi docker-compose.yml rigenerato: così esistono i volumi di tutti i programmi
+  # del backup, anche quelli che su questo PC non erano accesi (se no ripartivano vuoti)
+  compose run --rm -T configuratore ripristina --solo-env "backup/$nome" \
+    || errore "Il ripristino non è riuscito: non ho toccato le configurazioni dei programmi." "Leggi il messaggio qui sopra."
+  chmod 600 "$ENV_FILE"
+  configuratore_genera
+  compose run --rm --remove-orphans -T configuratore ripristina --senza-env "backup/$nome" \
+    || errore "Il ripristino dei programmi non è riuscito." "Leggi il messaggio qui sopra e riprova: mediabox restore backup/$nome"
   chmod 600 "$ENV_FILE"
   aggiorna_ip
   applica
