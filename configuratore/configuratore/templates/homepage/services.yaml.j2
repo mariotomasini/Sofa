@@ -83,6 +83,62 @@
         description: La musica dagli utenti di Soulseek (slskd), la prima fonte della musica
 {%- endif %}
 
+{%- if casa %}
+
+- Casa:
+{%- if homeassistant %}
+    - Home Assistant:
+        href: /casa
+        icon: home-assistant.png
+        description: Domotica ed energia
+{%- if ha_token %}
+        widget:
+          type: homeassistant
+          url: http://{{ gateway }}:8123
+          key: "{% raw %}{{HOMEPAGE_VAR_HA}}{% endraw %}"
+{%- endif %}
+{%- endif %}
+{%- if evcc %}
+    - evcc:
+        href: /evcc
+        icon: evcc.png
+        description: Ricarica dell'auto con il sole
+        widget:
+          type: evcc
+          url: http://evcc:7070
+{%- endif %}
+{%- if adguard %}
+    - AdGuard Home:
+        href: /adguard
+        icon: adguard-home.png
+        description: Pubblicità e tracker bloccati per tutta la casa
+        widget:
+          type: adguard
+          url: http://adguard:3000
+          username: "{% raw %}{{HOMEPAGE_VAR_UTENTE}}{% endraw %}"
+          password: "{% raw %}{{HOMEPAGE_VAR_ADGUARD}}{% endraw %}"
+{%- endif %}
+{%- if n8n %}
+    - n8n:
+        href: /n8n
+        icon: n8n.png
+        description: Automazioni
+{%- endif %}
+{%- if speedtest %}
+    - Speedtest Tracker:
+        href: /speedtest
+        icon: speedtest-tracker.png
+        description: Velocità di Internet, misurata ogni ora
+{%- if speedtest_token %}
+        widget:
+          type: speedtest
+          url: http://speedtest:80
+          version: 2
+          key: "{% raw %}{{HOMEPAGE_VAR_SPEEDTEST}}{% endraw %}"
+{%- endif %}
+{%- endif %}
+{%- endif %}
+
 - Manutenzione:
     - Impostazioni:
         href: /impostazioni/

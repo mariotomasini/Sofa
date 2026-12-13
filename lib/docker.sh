@@ -396,6 +396,32 @@ controlla_disco() {
   notifica_ntfy "Il disco di film e musica non è collegato ($cartella). Ho messo in pausa i programmi che lo usano: ricollegalo e ripartono da soli. La cartella scelta resta quella."
 }
 
+# evcc: l'adattatore USB-RS485 per l'inverter, se è collegato (nome stabile in /dev/serial/by-id)
+seriale_collegata() {
+  local d
+  for d in "${SERIALI_DIR:-/dev/serial/by-id}"/*; do
+    [[ -e "$d" ]] && { printf '%s' "$d"; return 0; }
+  done
+  return 0
+}
+
+# Ogni minuto (dal timer del disco): se l'adattatore USB-RS485 di evcc viene collegato o staccato,
+# evcc ripartirebbe con un dispositivo che non c'è più (Docker non lo avvia): si rigenera e si
+# ricrea solo evcc. Vale anche dopo un riavvio del PC senza adattatore.
+controlla_seriale() {
+  local scelta adesso
+  scelta="$(leggi_env WITH_EVCC "$ENV_FILE" | tr '[:upper:]' '[:lower:]')"
+  [[ "$scelta" == si || "$scelta" == sì ]] || return 0
+  [[ -z "$(leggi_env EVCC_SERIALE "$ENV_FILE")" ]] || return 0  # scelto a mano: non si tocca
+  adesso="$(seriale_collegata)"
+  [[ "$adesso" != "$(leggi_env SERIALE_RILEVATA "$ENV_FILE")" ]] || return 0
+  scrivi_env SERIALE_RILEVATA "$adesso" "$ENV_FILE"
+  configuratore_genera >/dev/null
+  compose up -d evcc >/dev/null 2>&1 || true
+  if [[ -n "$adesso" ]]; then ok "evcc: adattatore USB-RS485 collegato ($adesso → /dev/ttyUSB0)"
+  else ok "evcc: adattatore USB-RS485 staccato, evcc riparte senza"; fi
+}
+
 # Crea la cartella dei media; sudo solo se serve davvero (mai se è quella di un disco scollegato)
 assicura_cartella() {
   local cartella="$1"

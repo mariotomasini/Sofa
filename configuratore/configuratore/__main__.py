@@ -46,16 +46,21 @@ def _configura(imp: Impostazioni, solo: set[str] | None = None) -> int:
     """Configura i servizi via API. Con `solo` (es. {"radarr", "sonarr"}) solo quelli."""
     from .riepilogo import Esito, stampa_riepilogo
     from .servizi import (
+        adguard,
         bazarr,
         beszel,
+        evcc,
+        homeassistant,
         immich,
         jellyfin,
         lidarr,
+        n8n,
         navidrome,
         prowlarr,
         qbittorrent,
         radarr,
         sonarr,
+        speedtest,
         tgarr,
         tvheadend,
     )
@@ -83,8 +88,20 @@ def _configura(imp: Impostazioni, solo: set[str] | None = None) -> int:
         passi.append(("Navidrome", navidrome.configura))
     if imp.immich:
         passi.append(("Foto (Immich)", immich.configura))
+    # Casa: i moduli per il server di casa
+    if imp.adguard:
+        passi.append(("AdGuard Home", adguard.configura))
+    if imp.homeassistant:
+        passi.append(("Home Assistant", homeassistant.configura))
+    if imp.evcc:
+        passi.append(("evcc", evcc.configura))
+    if imp.n8n:
+        passi.append(("n8n", n8n.configura))
+    if imp.speedtest:
+        passi.append(("Speedtest Tracker", speedtest.configura))
     if solo is not None:
-        codici = {"Telegram (tgarr)": "tgarr", "Foto (Immich)": "immich"}
+        codici = {"Telegram (tgarr)": "tgarr", "Foto (Immich)": "immich", "AdGuard Home": "adguard",
+                  "Home Assistant": "homeassistant", "Speedtest Tracker": "speedtest"}
         passi = [(nome, f) for nome, f in passi if codici.get(nome, nome.lower()) in solo]
         if not passi:
             return 0

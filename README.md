@@ -36,12 +36,13 @@ Con mediabox puoi:
 10. [Aggiornamenti](#aggiornamenti)
 11. [TV in diretta](#tv-in-diretta)
 12. [Usare mediabox fuori casa](#usare-mediabox-fuori-casa)
-13. [Il comando mediabox](#il-comando-mediabox)
-14. [Backup](#backup)
-15. [Cambiare PC](#cambiare-pc)
-16. [Dove sono i file](#dove-sono-i-file)
-17. [Risoluzione dei problemi](#risoluzione-dei-problemi)
-18. [Per chi vuole mettere le mani nel codice](#per-chi-vuole-mettere-le-mani-nel-codice)
+13. [Casa: mediabox come server di casa](#casa-mediabox-come-server-di-casa)
+14. [Il comando mediabox](#il-comando-mediabox)
+15. [Backup](#backup)
+16. [Cambiare PC](#cambiare-pc)
+17. [Dove sono i file](#dove-sono-i-file)
+18. [Risoluzione dei problemi](#risoluzione-dei-problemi)
+19. [Per chi vuole mettere le mani nel codice](#per-chi-vuole-mettere-le-mani-nel-codice)
 
 ---
 
@@ -158,6 +159,12 @@ Apri **http://mediabox.local** dal browser di un PC o di un telefono collegato a
 | Bazarr *(sottotitoli)* | `/bazarr` | sì |
 | Beszel *(grafici del PC)* | `/beszel` | il suo accesso: admin@mediabox.local |
 | TVHeadend *(se c'è un tuner USB)* | `/tv` | sì |
+| Foto *(Immich, se acceso)* | `:2283` | il suo accesso |
+| AdGuard Home *(se acceso)* | `:3053` (anche `/adguard`) | admin e la password di mediabox |
+| Home Assistant *(se acceso)* | `:8123` (anche `/casa`) | il tuo account di Home Assistant |
+| evcc *(se acceso)* | `:7070` (anche `/evcc`) | la password scelta in evcc |
+| n8n *(se acceso)* | `:5678` (anche `/n8n`) | il tuo account di n8n |
+| Speedtest Tracker *(se acceso)* | `:8099` (anche `/speedtest`) | admin@mediabox.local e la password di mediabox |
 
 L'utente è sempre **admin** e la password è quella che hai scelto durante l'installazione. **admin** serve solo per configurare: per guardare, ognuno usa il suo utente di casa.
 
@@ -729,6 +736,114 @@ Non serve aprire nessuna porta sul router. mediabox risponde solo alla rete di c
 
 ---
 
+## Casa: mediabox come server di casa
+
+Oltre a film e musica, mediabox può tenere acceso qualche programma utile per la casa. Sono tutti **spenti** finché non li accendi: un PC che si aggiorna non cambia niente.
+
+Si accendono dal telefono: **`http://mediabox.local/impostazioni` → Casa**, spunta il programma e premi **Salva e applica**. mediabox scarica e avvia solo quello, lo prepara e ti manda una **notifica** con l'indirizzo e il primo passo. Sotto ogni programma acceso, nella stessa pagina, ci sono i **primi passi** in ordine. Spegnendolo, i suoi dati restano (anche nel backup): riaccendendolo ritrovi tutto.
+
+| Programma | Cosa fa | Indirizzo | Memoria |
+|---|---|---|---|
+| AdGuard Home | blocca pubblicità e tracker per tutta la casa e per i telefoni con Tailscale | `http://mediabox.local:3053` | ~80 MB |
+| Home Assistant | domotica: condizionatori, prese, inverter, auto, HomeKit | `http://mediabox.local:8123` | ~600 MB |
+| evcc | carica l'auto con il surplus del fotovoltaico | `http://mediabox.local:7070` | ~80 MB |
+| n8n | automazioni tra i tuoi servizi, con notifiche sul telefono | `http://mediabox.local:5678` | ~400 MB |
+| Speedtest Tracker | un test della linea ogni ora, con avviso se va piano | `http://mediabox.local:8099` | ~150 MB |
+
+Si aprono solo da casa o con Tailscale (nessuna porta da aprire sul router). Ognuno ha la sua porta perché non funziona sotto un percorso di mediabox; gli indirizzi brevi `http://mediabox.local/adguard`, `/casa`, `/evcc`, `/n8n`, `/speedtest` ti portano lì. n8n e Speedtest Tracker girano "in sottofondo": se il PC è impegnato, Cerca, Jellyfin e il Pannello hanno la precedenza; Home Assistant ed evcc restano sempre pronti. Nel **Pannello** c'è il gruppo **Casa**, con i numeri principali di ogni programma. Su un PC con poca memoria la pagina avvisa prima di accendere Home Assistant o n8n. Su Windows AdGuard Home e Home Assistant non ci sono (servono la rete del PC e la porta 53).
+
+Le password e i token stanno solo nel file `.env` del PC, mai nel codice di mediabox. La pagina delle impostazioni non li mostra mai: un campo vuoto vuol dire "tieni quello di adesso".
+
+**Foto dei telefoni (Immich)** si accende allo stesso modo, in *Impostazioni → Cosa guardi → Foto dei telefoni*.
+
+### AdGuard Home (blocco della pubblicità)
+
+**Cosa fa.** Fa da DNS: quando un dispositivo cerca un sito di pubblicità o di tracciamento, risponde "non esiste". Funziona per tutto quello che usa il suo DNS: telefoni, TV, console, anche dentro le app. È già pronto con DNS cifrati (Cloudflare e Quad9) e tre liste di blocco comuni (AdGuard DNS filter, AdAway, OISD small).
+
+**Come si accende.** *Impostazioni → Casa → Blocco della pubblicità*.
+
+**Primi passi dal telefono.**
+
+1. Apri `http://mediabox.local:3053` ed entra con **admin** e la password di mediabox (oppure quella scritta in `ADGUARD_PASSWORD` nel `.env`, se l'hai messa prima di accenderlo).
+2. **Fuori casa, con Tailscale** (consigliato): login.tailscale.com → **DNS** → *Nameservers* → **Global nameservers** → **Add nameserver** → *Custom*, scrivi l'indirizzo 100.x.x.x di mediabox (lo trovi in *Impostazioni → Fuori casa*) e attiva **Override local DNS**. Da quel momento ogni dispositivo con Tailscale acceso usa AdGuard, ovunque sia, e `mediabox.local` continua a funzionare. Non serve nessun "exit node".
+3. **In casa, per tutta la rete** (facoltativo): nel router dai prima al PC un indirizzo fisso (*prenotazione DHCP*), poi metti come DNS l'indirizzo di casa del PC (es. `192.168.1.50`) e **lascia vuoto il secondo DNS** (se no la pubblicità passa da lì).
+
+**Come funziona.** Davanti ad AdGuard c'è il piccolo DNS di mediabox (lo stesso che fa funzionare `mediabox.local` fuori casa). Risponde a `mediabox.local` con l'indirizzo giusto per chi chiede (quello di casa in casa, quello Tailscale da Tailscale) e passa tutto il resto ad AdGuard. Non tocca il DNS del PC stesso (systemd-resolved), quindi niente conflitti sulla porta 53. Se AdGuard si ferma (aggiornamento, guasto), il DNS di mediabox passa **da solo** a un DNS normale: Internet e `mediabox.local` continuano a funzionare, senza filtro; dopo 3 minuti arriva un avviso sul telefono e un altro quando AdGuard torna. Spegnendo AdGuard dalle impostazioni, il DNS torna da solo come prima.
+
+**Problemi comuni.**
+
+- *Un sito o un'app non funziona più*: in AdGuard → **Registro delle query** cerca il nome bloccato e premi **Sblocca**.
+- *Nelle statistiche c'è un solo dispositivo*: è normale, tutte le richieste passano dal DNS di mediabox, che le gira ad AdGuard.
+- *Fuori casa senza Internet con Tailscale acceso*: il PC di casa è spento o senza rete. Spegni Tailscale sul telefono o togli il nameserver globale da login.tailscale.com finché il PC non torna.
+- *Ho cambiato la password di AdGuard dalla sua pagina*: scrivi quella nuova in `ADGUARD_PASSWORD` nel `.env`, se no mediabox (e il Pannello) non riescono più ad entrare.
+
+### Home Assistant (domotica)
+
+**Cosa fa.** Controlla e automatizza i dispositivi di casa. mediabox installa la versione "Container" con la rete del PC (serve per HomeKit e per trovare i dispositivi), con già dentro **HACS**, **Midea AC LAN** (condizionatori Midea/NetHome Plus), **Meross LAN** e **Solarman** (inverter ZCS Azzurro ibridi, con le definizioni Sofar compatibili). Queste integrazioni restano alla versione provata con mediabox e si aggiornano con mediabox; se ne aggiorni una da HACS, da quel momento la gestisci tu e mediabox non la tocca più. La tua configurazione non viene mai sovrascritta.
+
+**Come si accende.** *Impostazioni → Casa → Domotica*. Il primo avvio richiede qualche minuto.
+
+**Primi passi dal telefono.**
+
+1. Apri `http://<indirizzo del PC>:8123` (es. `http://192.168.1.50:8123`) e crea il tuo account: il primo è l'amministratore. Poi nome della casa, posizione e fuso orario.
+2. *Impostazioni → Dispositivi e servizi → Aggiungi integrazione*: trovi già **Midea AC LAN**, **Meross LAN** e **Solarman**. Per l'inverter ZCS Azzurro scegli `sofar_hybrid.yaml` se è monofase, `sofar_g3hyd.yaml` se è trifase. **HACS** chiede di collegare il tuo account GitHub con un codice.
+3. Dallo stesso pulsante aggiungi le integrazioni ufficiali: **Blink**, **Teslemetry**, **Tesla Fleet**, **HomeKit Bridge**.
+4. **HomeKit Bridge**: l'abbinamento con l'app Casa va fatto con il telefono **sulla Wi-Fi di casa** (non da fuori con Tailscale). Il codice da inquadrare compare tra le notifiche di Home Assistant.
+5. Per i numeri nel Pannello: il tuo profilo (in basso a sinistra) → **Sicurezza** → **Token di accesso a lungo termine** → **Crea token**. Copialo e incollalo in *Impostazioni → Casa → Token di Home Assistant*, poi **Salva e applica**.
+
+**Problemi comuni.**
+
+- *mediabox.local:8123 non si apre ma l'indirizzo numerico sì*: alcuni telefoni non risolvono `.local` per le porte diverse dalla 80; usa l'indirizzo numerico.
+- *HomeKit non trova il bridge*: telefono e PC devono essere sulla stessa rete Wi-Fi/cavo di casa, non su una rete ospiti.
+- *Un'integrazione personalizzata non c'è*: il PC era senza Internet quando l'ha scaricata; riprova da *Impostazioni → Salva e applica* (o al prossimo aggiornamento).
+- *Inverter ZCS "HP"*: le definizioni comprese in Solarman sono quelle Sofar (HYD ES/EP e G3); per un modello non coperto si può aggiungere un file in `custom_components/solarman/inverter_definitions` da HACS.
+
+### evcc (ricarica dell'auto col sole)
+
+**Cosa fa.** Decide quando e quanto caricare l'auto guardando la produzione del fotovoltaico, la batteria di casa e il prezzo. Si configura tutto dalla sua pagina, senza scrivere file.
+
+**Come si accende.** *Impostazioni → Casa → Ricarica dell'auto col sole*. Se al PC è collegato un adattatore USB-RS485, mediabox lo passa da solo a evcc come `/dev/ttyUSB0` (se non c'è, evcc parte lo stesso).
+
+**Primi passi dal telefono.**
+
+1. Apri `http://mediabox.local:7070` e scegli la password di amministrazione.
+2. Menu → **Configurazione**: aggiungi l'impianto (**ZCS Azzurro Hybrid Inverter** o **Sofar Solar**: *Modbus TCP* con l'indirizzo dell'adattatore Wi-Fi/LAN dell'inverter, oppure *RS485* con `/dev/ttyUSB0`), poi il veicolo **Tesla** e la tua wallbox.
+3. Collegamento con Home Assistant (facoltativo, senza broker MQTT): in Home Assistant **HACS → cerca "evcc" → installa**, poi aggiungi l'integrazione con l'indirizzo `http://127.0.0.1:7070`. Al contrario, se l'inverter lo legge già Home Assistant, in evcc puoi usarlo come fonte con l'indirizzo che trovi nei primi passi della pagina e un token di Home Assistant.
+
+**Problemi comuni.**
+
+- *L'inverter non risponde in Modbus TCP*: l'adattatore dell'inverter accetta spesso un collegamento solo; se lo usa già Home Assistant (Solarman), usa in evcc la fonte "Home Assistant".
+- *Ho collegato o staccato l'adattatore USB*: mediabox se ne accorge da solo entro un minuto (anche dopo un riavvio del PC) e fa ripartire solo evcc. Per non passarlo mai: `EVCC_SERIALE=no` nel `.env`; per sceglierne uno preciso tra più adattatori: `EVCC_SERIALE=/dev/serial/by-id/…`.
+
+### n8n (automazioni)
+
+**Cosa fa.** Flussi automatici "quando succede questo, fai quello" tra servizi web, Home Assistant e le notifiche sul telefono. Dati in un database SQLite nel suo volume (anche nel backup).
+
+**Come si accende.** *Impostazioni → Casa → Automazioni*.
+
+**Primi passi dal telefono.**
+
+1. Apri `http://mediabox.local:5678` e crea l'**utente proprietario** (email e password a tua scelta): chi si registra per primo comanda n8n.
+2. Per una notifica sul telefono: nodo **HTTP Request**, metodo POST, indirizzo `{{ $env.NTFY_SERVER }}/{{ $env.NTFY_TOPIC }}`, il testo nel corpo (le variabili sono già impostate da mediabox).
+3. Per parlare con Home Assistant usa l'indirizzo indicato nei primi passi della pagina e un token di Home Assistant.
+
+**Problemi comuni.** n8n funziona in HTTP (in casa e su Tailscale), con i cookie "non sicuri" già permessi: se il browser rifiuta l'accesso, apri l'indirizzo esatto `http://mediabox.local:5678` (non `https`).
+
+### Speedtest Tracker (velocità di Internet)
+
+**Cosa fa.** Un test della linea ogni ora e i grafici; se imposti una soglia, una notifica quando il download scende sotto. Pensato per qualche settimana: quando non serve più spegnilo, i risultati restano nel backup.
+
+**Come si accende.** *Impostazioni → Casa → Velocità di Internet*; nello stesso riquadro scrivi la soglia in Mbps (vuoto = nessun avviso).
+
+**Primi passi dal telefono.**
+
+1. Apri `http://mediabox.local:8099` ed entra con **admin@mediabox.local** e la password di mediabox.
+2. Per i numeri nel Pannello: profilo → **API Tokens** → crea un token con permesso *read* e incollalo in *Impostazioni → Casa → Token di Speedtest Tracker*.
+
+**Problemi comuni.** La soglia e il canale delle notifiche li tiene allineati mediabox: se li cambi dalla pagina di Speedtest Tracker, al prossimo *Salva e applica* tornano quelli delle impostazioni di mediabox.
+
+---
+
 ## Il comando mediabox
 
 Su Linux scrivilo in un terminale; su Windows in PowerShell o nel Prompt dei comandi.
@@ -761,7 +876,7 @@ mediabox backup
 Il comando crea un file in `/opt/mediabox/backup/` (Windows: `C:\Mediabox\backup\`) con:
 
 - le impostazioni di mediabox (`.env`, che contiene anche la password);
-- la configurazione di tutti i servizi (con Immich anche il database delle foto: album, volti, account);
+- la configurazione di tutti i servizi (con Immich anche il database delle foto: album, volti, account), compresi i programmi di *Casa* (Home Assistant, evcc, n8n, AdGuard, Speedtest Tracker), anche se adesso sono spenti;
 - la cronologia di Cerca.
 
 **I film non sono inclusi**, perché sono troppo grandi: per quelli usa un disco esterno.
@@ -947,7 +1062,7 @@ Alcune idee (Bazarr, FlareSolverr, anime, menu delle scelte) vengono dal progett
 
 L'aspetto di Cerca è stato ridisegnato con il metodo [unslop](https://github.com/heydamir/unslop) di Damir Sokolovsky ([@heydamir](https://x.com/heydamir), CC BY 4.0). Le animazioni seguono il modo di lavorare di [OpenMotion](https://github.com/nexu-io/openmotion) (timeline [GSAP](https://gsap.com), linee che si disegnano, titoli che compaiono da una maschera); alcuni componenti sono rifatti senza React a partire da [kokonutui](https://github.com/kokonut-labs/kokonutui) (tieni premuto per confermare, campanella, schede con l'indicatore che scorre, avvisi, barre dei controlli) e da [bklit-ui](https://github.com/bklit/bklit-ui) (la lancetta del disco e la linea della velocità). I dettagli e le licenze sono in `cerca/app/static/vendor/CREDITI.md`.
 
-[Jellyfin](https://jellyfin.org), [qBittorrent](https://www.qbittorrent.org), [Radarr](https://radarr.video), [Prowlarr](https://prowlarr.com), [Sonarr](https://sonarr.tv), [Lidarr](https://lidarr.audio), [Navidrome](https://www.navidrome.org), [Bazarr](https://www.bazarr.media), [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), [TVHeadend](https://tvheadend.org), [Caddy](https://caddyserver.com), [Homepage](https://gethomepage.dev), [Intro Skipper](https://github.com/intro-skipper/intro-skipper), [Unpackerr](https://unpackerr.zip), [Gluetun](https://github.com/qdm12/gluetun). Canali TV da [iptv-org](https://github.com/iptv-org/iptv), radio da [Radio Browser](https://www.radio-browser.info). I dati dei film vengono da [TMDB](https://www.themoviedb.org) e quelli sulla disponibilità da [JustWatch](https://www.justwatch.com). Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB.
+[Jellyfin](https://jellyfin.org), [qBittorrent](https://www.qbittorrent.org), [Radarr](https://radarr.video), [Prowlarr](https://prowlarr.com), [Sonarr](https://sonarr.tv), [Lidarr](https://lidarr.audio), [Navidrome](https://www.navidrome.org), [Bazarr](https://www.bazarr.media), [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), [TVHeadend](https://tvheadend.org), [Caddy](https://caddyserver.com), [Homepage](https://gethomepage.dev), [Intro Skipper](https://github.com/intro-skipper/intro-skipper), [Unpackerr](https://unpackerr.zip), [Gluetun](https://github.com/qdm12/gluetun), [Immich](https://immich.app). Per la casa: [AdGuard Home](https://adguard.com/adguard-home/overview.html), [Home Assistant](https://www.home-assistant.io) con [HACS](https://hacs.xyz), [Midea AC LAN](https://github.com/wuwentao/midea_ac_lan), [Meross LAN](https://github.com/krahabb/meross_lan) e [Solarman](https://github.com/davidrapan/ha-solarman), [evcc](https://evcc.io), [n8n](https://n8n.io), [Speedtest Tracker](https://github.com/alexjustesen/speedtest-tracker). Canali TV da [iptv-org](https://github.com/iptv-org/iptv), radio da [Radio Browser](https://www.radio-browser.info). I dati dei film vengono da [TMDB](https://www.themoviedb.org) e quelli sulla disponibilità da [JustWatch](https://www.justwatch.com). Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB.
 
 ### Uso responsabile
 

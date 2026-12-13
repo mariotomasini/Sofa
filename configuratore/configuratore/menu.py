@@ -32,8 +32,14 @@ VOCI = [
     ("WITH_IMMICH", "Foto dei telefoni con i volti (Immich: ognuno vede solo le sue)", ""),
     ("WITH_SOULSEEK", "Musica da Soulseek (prima fonte della musica; condivide la tua musica, in sola lettura)", ""),
     ("WITH_SONOS", "Musica sulle casse Sonos (cartella condivisa in rete, in sola lettura; solo Linux)", ""),
+    ("WITH_ADGUARD", "AdGuard Home (blocca pubblicità e tracker per tutta la casa e su Tailscale; solo Linux)", ""),
+    ("WITH_HOMEASSISTANT", "Home Assistant (domotica ed energia; solo Linux)", ""),
+    ("WITH_EVCC", "evcc (ricarica dell'auto elettrica con il sole)", ""),
+    ("WITH_N8N", "n8n (automazioni)", ""),
+    ("WITH_SPEEDTEST", "Speedtest Tracker (misura la velocità di Internet ogni ora)", ""),
 ]
 PREDEFINITI = {
+    "WITH_ADGUARD": "no", "WITH_HOMEASSISTANT": "no", "WITH_EVCC": "no", "WITH_N8N": "no", "WITH_SPEEDTEST": "no",
     "WITH_SONARR": "no", "WITH_ANIME": "no", "WITH_LIDARR": "no", "WITH_NAVIDROME": "si", "WITH_IMMICH": "no",
     "WITH_SOULSEEK": "si", "WITH_SONOS": "no",
     "WITH_BAZARR": "si",

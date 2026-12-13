@@ -371,6 +371,24 @@ def aggiorna_versioni_immagini(cartella: Path, vecchio_esempio: dict[str, str]) 
     return sorted(modifiche)
 
 
+def aggiungi_voci_nuove(cartella: Path, vecchio_esempio: dict[str, str]) -> list[str]:
+    """Le voci nuove di .env.example (es. WITH_ADGUARD=no) finiscono anche nel .env, con il
+    valore predefinito: così si vedono e si possono cambiare. Solo quelle che prima non c'erano
+    (né nel vecchio esempio né nel .env): le scelte già fatte non si toccano mai."""
+    from .impostazioni import leggi_env
+    from .menu import aggiorna_env
+
+    file_env = cartella / ".env"
+    if not file_env.exists() or not vecchio_esempio:
+        return []
+    attuali = leggi_env(file_env)
+    nuove = {k: v for k, v in leggi_env(cartella / ".env.example").items()
+             if not k.startswith("IMG_") and k not in vecchio_esempio and k not in attuali}
+    if nuove:
+        aggiorna_env(file_env, nuove)
+    return sorted(nuove)
+
+
 def _estrai(archivio: bytes, dove: Path) -> Path:
     with zipfile.ZipFile(io.BytesIO(archivio)) as z:
         for voce in z.infolist():
@@ -470,6 +488,7 @@ def installa(cartella: Path, client: httpx.Client | None = None) -> dict | None:
             vecchio_esempio = leggi_env(cartella / ".env.example")
             cambiati = copia(sorgente, cartella)
         immagini = aggiorna_versioni_immagini(cartella, vecchio_esempio)
+        aggiungi_voci_nuove(cartella, vecchio_esempio)
         dopo = {nome: impronta(cartella / dir_) for nome, dir_ in COMPONENTI.items()}
         piano = {
             "cerca": prima["cerca"] != dopo["cerca"],
