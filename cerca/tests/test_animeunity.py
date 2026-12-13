@@ -313,3 +313,43 @@ def test_piu_siti_prima_la_lingua_poi_l_ordine_e_la_riserva():
     anime = AnimeDiretti({"animeunity": Sito(ErroreServizio("Solo streaming.")), "animeworld": Sito("https://aw/x.mp4")},
                          None, None, None, Config())
     assert asyncio.run(anime.link([["animeunity", 11], ["animeworld", "x1"]]))[0] == "https://aw/x.mp4"
+
+
+def test_anime_da_migliorare_solo_gli_anime_di_sonarr():
+    """Anche gli anime mai aperti in Cerca: se hanno puntate da migliorare, il giro orario li guarda."""
+
+    class Sonarr:
+        attivo = True
+
+        async def _api(self, metodo, percorso, **kw):
+            assert percorso == "wanted/cutoff"
+            return {"records": [
+                {"seriesId": 5, "series": {"id": 5, "seriesType": "anime"}},
+                {"seriesId": 5, "series": {"id": 5, "seriesType": "anime"}},
+                {"seriesId": 6, "series": {"id": 6, "seriesType": "standard"}},
+            ], "totalRecords": 3}
+
+    anime = AnimeDiretti({}, None, Sonarr(), None, Config())
+    assert asyncio.run(anime.anime_da_migliorare()) == {5}
+
+
+def test_il_giro_orario_guarda_anche_gli_anime_mai_aperti_in_cerca(tmp_path):
+    archivio = Archivio(tmp_path / "a.db")
+
+    class Sonarr:
+        attivo = True
+
+        async def _api(self, metodo, percorso, **kw):
+            return {"records": [{"seriesId": 9, "series": {"id": 9, "seriesType": "anime"}}], "totalRecords": 1}
+
+    anime = AnimeDiretti({"animeunity": sito_finto()}, archivio, Sonarr(), None, Config(lingue_audio=("it", "en")))
+    anime.collega(5, {"fonte": "animeunity", "id": 7, "titolo": "Frieren (ITA)", "doppiato": True}, 1)
+    guardate = []
+
+    async def scarica(serie_id, **kw):
+        guardate.append(serie_id)
+        return {"avviate": [], "mancano": []}
+
+    anime.scarica = scarica
+    asyncio.run(anime.giro())
+    assert guardate == [5, 9]  # quella collegata e quella con puntate da migliorare

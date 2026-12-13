@@ -38,6 +38,22 @@ RE_STAGIONE = re.compile(r"\b(?:S(\d{1,2})(?![ ._-]?E\d)|stagion[ei][ ._-]*(\d{1
                          re.IGNORECASE)
 
 
+# Gli anime spesso numerano le puntate di fila, senza stagione: "Yomi no Tsugai - 02 [ITA]",
+# "One Piece Ep 1071", "[Gruppo] Titolo - 13v2 (1080p)"
+RE_ASSOLUTO = re.compile(r"(?:\s-\s|\b(?:ep|episodio|episode)[ ._]?)(\d{1,4})(?:v\d)?(?=[\s\[\]()._-]|$)", re.IGNORECASE)
+
+
+def numero_assoluto(nome: str) -> int | None:
+    """Il numero della puntata scritto senza stagione (anime), o None. Gli anni non contano."""
+    if RE_EPISODIO.search(nome) or RE_INTERVALLO.search(nome):
+        return None
+    for m in RE_ASSOLUTO.finditer(nome):
+        numero = int(m.group(1))
+        if numero and not 1900 <= numero <= 2099:
+            return numero
+    return None
+
+
 def contenuto(nome: str) -> str:
     """Cosa c'è nel torrent di una serie: "Stagione 2 · Episodio 3", "Stagione 2 · Episodi 1–10",
     "Stagione 1" o "" se non si capisce."""
@@ -207,7 +223,8 @@ class Prowlarr:
         await asyncio.to_thread(self.archivio.cache_scrivi, f"prowlarr:serie:{serie_id}", grezzi, 6 * 3600)
         torrent = [r for r in grezzi if r.get("protocol") == "torrent"]
         coerenti = [r for r in torrent if corrisponde(r.get("title", ""), titoli, "")]
-        risultati = con_fonti(ordina([{**riassunto(r, self.config.lingue_audio), "contenuto": contenuto(r.get("title", ""))}
+        risultati = con_fonti(ordina([{**riassunto(r, self.config.lingue_audio), "contenuto": contenuto(r.get("title", "")),
+                                       "assoluto": numero_assoluto(r.get("title", ""))}
                                       for r in coerenti], self.config.min_fonti), self.config.min_fonti)
         risposta = {"risultati": risultati[:60], "indexer": len(attivi)}
         if not risultati:

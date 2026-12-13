@@ -28,6 +28,7 @@ import unicodedata
 
 import httpx
 
+from .automatici import tutte_le_pagine
 from .puntate_italiane import titoli_ricordati
 from .rete import ErroreServizio
 from .serie import e_anime
@@ -607,11 +608,29 @@ class AnimeDiretti:
                 ultimo = exc
         raise ultimo
 
+    async def anime_da_migliorare(self) -> set[int]:
+        """Gli anime di Sonarr con puntate scaricate che Sonarr vorrebbe migliorare (di solito: non
+        nella lingua preferita), anche se non sono mai stati aperti in Cerca. Così la versione
+        doppiata dei siti diretti prende il posto di quella che c'è anche per loro."""
+        puntate = await tutte_le_pagine(self.serie._api, "wanted/cutoff", {"monitored": "true", "includeSeries": "true"})
+        ids = set()
+        for e in puntate:
+            serie = e.get("series") or {}
+            if serie.get("seriesType") == "anime" and (id_serie := e.get("seriesId") or serie.get("id")):
+                ids.add(int(id_serie))
+        return ids
+
     async def giro(self) -> int:
         if not self.attivo or not self.serie.attivo:
             return 0
         totale = 0
-        for serie_id in self.serie_collegate():
+        serie = set(self.serie_collegate())
+        if self.italiano:
+            try:
+                serie |= await self.anime_da_migliorare()
+            except Exception:  # noqa: BLE001 - le serie già collegate si controllano lo stesso
+                log.warning("Elenco degli anime da migliorare di Sonarr non disponibile", exc_info=True)
+        for serie_id in sorted(serie):
             try:
                 totale += len((await self.scarica(serie_id))["avviate"])
             except ErroreServizio as exc:

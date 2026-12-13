@@ -38,6 +38,9 @@ MAX_PER_GIRO = 8  # torrent avviati al massimo in un giro, per non riempire la c
 MAX_SERIE_PER_GIRO = 15  # serie cercate in un giro (ognuna sono fino a 4 ricerche su Prowlarr)
 OGNI_DA_MIGLIORARE = 6 * 3600  # le puntate già scaricate in un'altra lingua: non c'è fretta
 MAX_SERIE_DA_MIGLIORARE = 8  # e poche serie per volta, a turno: prima quelle cercate da più tempo
+# Quelle che Cerca non trova da sé le cerca anche Sonarr (riconosce nomi che Cerca non capisce,
+# come la numerazione degli anime): al massimo queste puntate per giro, per non intasare gli indexer
+MAX_PUNTATE_A_SONARR = 40
 ORE_ATTESA = 24  # una puntata già avviata da qui non si riprova prima di un giorno
 MAX_TENTATI = 500
 CHIAVE_TITOLI = "titoli_serie:"
@@ -74,21 +77,26 @@ def titoli_ricordati(archivio, serie_id: int) -> list[str]:
         return []
 
 
-def scegli(risultati: list[dict], mancanti: list[tuple[int, int, int]], lingua: str,
+def scegli(risultati: list[dict], mancanti: list[tuple], lingua: str,
            tentati: set[str]) -> list[tuple[dict, list[int]]]:
     """Quali torrent scaricare: [(risultato, id delle puntate che contiene)].
 
     `risultati` sono già in ordine dal migliore (Prowlarr.cerca_serie); `mancanti` sono
-    (id puntata, stagione, numero). Solo torrent con abbastanza fonti e con l'audio nella
-    lingua preferita. Se di una stagione mancano più puntate va bene anche la stagione intera
-    (o un torrent con un gruppo di puntate che le comprende tutte).
+    (id puntata, stagione, numero) o (id puntata, stagione, numero, numero assoluto): con il
+    numero assoluto vale anche un torrent di anime numerato di fila ("Titolo - 02 [ITA]").
+    Solo torrent con abbastanza fonti e con l'audio nella lingua preferita. Se di una stagione
+    mancano più puntate va bene anche la stagione intera (o un torrent con un gruppo di puntate
+    che le comprende tutte).
     """
     buoni = [r for r in risultati
              if not r.get("poche_fonti") and r.get("protocollo") == "torrent"
              and r.get("id") not in tentati and lingua in lingue_audio(r.get("titolo", ""))]
     per_stagione: dict[int, dict[int, int]] = {}
-    for id_puntata, stagione, numero in mancanti:
+    assoluti: dict[int, int] = {}
+    for id_puntata, stagione, numero, *resto in mancanti:
         per_stagione.setdefault(stagione, {})[numero] = id_puntata
+        if resto and resto[0]:
+            assoluti[id_puntata] = resto[0]
     scelti: list[tuple[dict, list[int]]] = []
     for stagione, puntate in sorted(per_stagione.items()):
         if len(puntate) > 1:
@@ -97,11 +105,23 @@ def scegli(risultati: list[dict], mancanti: list[tuple[int, int, int]], lingua: 
                 scelti.append((pacchetto, list(puntate.values())))
                 continue
         for numero, id_puntata in sorted(puntate.items()):
-            singola = next((r for r in buoni if (m := RE_EPISODIO.match(r.get("contenuto", "")))
-                            and (int(m.group(1)), int(m.group(2))) == (stagione, numero)), None)
+            singola = next((r for r in buoni if ((m := RE_EPISODIO.match(r.get("contenuto", "")))
+                                                 and (int(m.group(1)), int(m.group(2))) == (stagione, numero))
+                            or (not r.get("contenuto") and r.get("assoluto")
+                                and r["assoluto"] == assoluti.get(id_puntata))), None)
             if singola:
                 scelti.append((singola, [id_puntata]))
     return scelti
+
+
+def assoluto(e: dict) -> int | None:
+    """Il numero della puntata contando dall'inizio (anime): quello di Sonarr o, nella prima
+    stagione, il numero della puntata (è lo stesso)."""
+    if e.get("absoluteEpisodeNumber"):
+        return int(e["absoluteEpisodeNumber"])
+    if e.get("seasonNumber") == 1 and e.get("episodeNumber"):
+        return int(e["episodeNumber"])
+    return None
 
 
 def in_altra_lingua(r: dict, lingue: tuple[str, ...]) -> bool:
@@ -196,7 +216,7 @@ class PuntateItaliane:
                 continue
             if id_serie:
                 per_serie.setdefault(id_serie, (serie, []))[1].append(
-                    (id_puntata, e["seasonNumber"], e.get("episodeNumber") or 0))
+                    (id_puntata, e["seasonNumber"], e.get("episodeNumber") or 0, assoluto(e)))
         return per_serie
 
     async def _da_migliorare(self, avviate: dict, migliorate: dict
@@ -221,7 +241,8 @@ class PuntateItaliane:
         coperte: set[int] = set()
         # prima le serie con meno puntate mancanti: di solito quelle in corso, con la puntata nuova
         nuove = sorted(per_serie.items(), key=lambda x: len(x[1][1]))[:MAX_SERIE_PER_GIRO]
-        da_cercare: list[tuple[int, tuple[dict, list[tuple[int, int, int]]]]] = []
+        da_cercare: list[tuple[int, tuple[dict, list[tuple]]]] = []
+        altre: list[tuple[int, tuple[dict, list[tuple]]]] = []
         if da_migliorare and not solo_in_download:
             try:
                 altre = await self._da_migliorare(stato["avviate"], stato["migliorate"])
@@ -239,6 +260,19 @@ class PuntateItaliane:
         avviati = await self._cerca_e_scarica(nuove, stato, coperte, 0)
         avviati = await self._cerca_e_scarica(da_cercare, stato, coperte, avviati)
         self._salva(stato)
+        if da_migliorare and not solo_in_download:
+            # come la lente della serie: quello che Cerca non ha trovato lo cerca anche Sonarr,
+            # che capisce nomi che Cerca non riconosce e, se trova la versione buona, la mette al
+            # posto di quella che c'è. Sonarr da solo non le ricerca mai (guarda solo le novità).
+            guardate = {i for i, _ in [*nuove, *da_cercare]}
+            a_sonarr = [p[0] for i, (_, puntate) in altre if i in guardate for p in puntate
+                        if p[0] not in coperte][:MAX_PUNTATE_A_SONARR]
+            if a_sonarr:
+                try:
+                    await self.serie.cerca_puntate(a_sonarr)
+                    log.info("Puntate in un'altra lingua: chieste a Sonarr %s puntate", len(a_sonarr))
+                except Exception:  # noqa: BLE001 - si riprova al prossimo giro
+                    log.warning("Ricerca delle puntate da migliorare in Sonarr non avviata", exc_info=True)
         await self._annulla_sostituite(altra_lingua, coperte)
         if avviati:
             log.info("Puntate col titolo italiano: avviati %s download", avviati)
@@ -294,7 +328,7 @@ class PuntateItaliane:
                    if e.get("id") in set(ids)}
         if not episodi:
             raise ErroreServizio("Non trovo queste puntate in Sonarr.", "Riapri la serie e riprova.")
-        mancanti = [(i, e.get("seasonNumber") or 0, e.get("episodeNumber") or 0) for i, e in episodi.items()]
+        mancanti = [(i, e.get("seasonNumber") or 0, e.get("episodeNumber") or 0, assoluto(e)) for i, e in episodi.items()]
         coperte: set[int] = set()
         if self.config.prowlarr_chiave:
             serie = await self.serie._api("GET", f"series/{id_serie}") or {}

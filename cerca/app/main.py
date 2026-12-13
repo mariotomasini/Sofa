@@ -1574,7 +1574,20 @@ async def api_serie_italiano(request: Request, serie_id: int, dati: SceltaItalia
     if not ids:
         raise ErroreServizio("Qui non c'è niente da cercare in un'altra lingua.",
                              "Le puntate di questa stagione sono già nella lingua che preferisci.")
-    messaggio = await s.puntate_italiane.forza(serie_id, ids)
+    # anime (e serie su StreamingCommunity): prima i siti diretti, dove il doppiaggio c'è quasi sempre
+    doppiate: list[int] = []
+    if s.anime.attivo:
+        try:
+            doppiate = (await s.anime.scarica(serie_id, solo=ids))["avviate"]
+        except ErroreServizio as exc:
+            log.info("Siti diretti non disponibili: %s", exc.cosa)
+    resto = [i for i in ids if i not in set(doppiate)]
+    messaggio = await s.puntate_italiane.forza(serie_id, resto) if resto else ""
+    if doppiate:
+        trovate = ("Trovata doppiata sui siti diretti: parte adesso, la vedi nella pagina Download."
+                   if len(doppiate) == 1 else
+                   f"Trovate doppiate sui siti diretti {len(doppiate)} puntate: partono adesso.")
+        messaggio = f"{trovate} {messaggio}".strip()
     s.automatici._attesa = None  # la pagina Download si aggiorna subito
     return {"messaggio": messaggio}
 

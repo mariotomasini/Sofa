@@ -229,6 +229,12 @@ class Serie:
         await self._api("PUT", "episode/monitor", json={"episodeIds": episodi, "monitored": True})
         await self._api("POST", "command", json={"name": "EpisodeSearch", "episodeIds": episodi})
 
+    async def cerca_puntate(self, episodi: list[int]) -> None:
+        """Sonarr cerca adesso queste puntate (già seguite): se trova una versione migliore,
+        per esempio nella lingua preferita, la scarica e sostituisce il file."""
+        if episodi:
+            await self._api("POST", "command", json={"name": "EpisodeSearch", "episodeIds": episodi})
+
     async def annulla_puntate(self, episodi: list[int]) -> None:
         """Smette di cercarle e ferma i download in corso (i file già in Jellyfin restano)."""
         await self._api("PUT", "episode/monitor", json={"episodeIds": episodi, "monitored": False})
