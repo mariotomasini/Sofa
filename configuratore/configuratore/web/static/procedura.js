@@ -74,6 +74,11 @@ function datiModulo() {
     lingue_audio: $("lingue-audio").value,
     dimensione_max_gb: $("dimensione-max").value,
     telegram: { api_id: $("tg-api-id").value, api_hash: $("tg-api-hash").value, telefono: $("tg-telefono").value },
+    casa: {
+      ha_token: $("ha-token") ? $("ha-token").value : "",
+      speedtest_token: $("speedtest-token") ? $("speedtest-token").value : "",
+      ...($("speedtest-soglia") ? { speedtest_soglia: $("speedtest-soglia").value } : {}),
+    },
     ntfy: $("usa-ntfy").checked ? $("ntfy").value.trim() : "",
     utenti_casa: $("utenti-casa").value,
     cartella: cartellaScelta(),
@@ -88,6 +93,11 @@ function aggiornaDipendenze(ev) {
   $("blocco-telegram").hidden = !tgarr || !tgarr.checked;
   const sonos = document.querySelector('[data-voce="WITH_SONOS"]');
   if ($("blocco-sonos")) $("blocco-sonos").hidden = !sonos || !sonos.checked;
+  // Casa: i primi passi di un modulo si vedono solo quando è acceso
+  document.querySelectorAll("[data-casa]").forEach((blocco) => {
+    const voce = document.querySelector(`[data-voce="${blocco.dataset.casa}"]`);
+    blocco.hidden = !voce || !voce.checked;
+  });
   const anime = document.querySelector('[data-voce="WITH_ANIME"]');
   const sonarr = document.querySelector('[data-voce="WITH_SONARR"]');
   if (anime && sonarr && anime.checked && !sonarr.checked) {
@@ -191,7 +201,7 @@ $("modulo").addEventListener("submit", async (ev) => {
     avviaAvanzamento();
   } catch (e) {
     avviso(e.message);
-    const indice = passi.indexOf({ tmdb: "tmdb", password: "password", password2: "password", lingue: "scelte", lingue_audio: "scelte", dimensione_max_gb: "scelte", telegram: "scelte", utenti_casa: "scelte", cartella: "cartella" }[e.campo]);
+    const indice = passi.indexOf({ tmdb: "tmdb", password: "password", password2: "password", lingue: "scelte", lingue_audio: "scelte", dimensione_max_gb: "scelte", telegram: "scelte", casa: "scelte", utenti_casa: "scelte", cartella: "cartella" }[e.campo]);
     if (indice >= 0) { mostraPasso(indice); messaggio(`msg-${passi[indice]}`, e.message); }
   } finally { $("avanti").disabled = false; }
 });
@@ -397,7 +407,7 @@ async function salvaImpostazioni() {
   } catch (e) {
     if (e.stato === 401) { location.reload(); return; }
     avviso(e.message);
-    if (e.campo) messaggio(`msg-${{ lingue: "scelte", utenti_casa: "scelte", lingue_audio: "scelte", dimensione_max_gb: "scelte", telegram: "scelte", cartella: "cartella" }[e.campo] || e.campo}`, e.message);
+    if (e.campo) messaggio(`msg-${{ lingue: "scelte", utenti_casa: "scelte", lingue_audio: "scelte", dimensione_max_gb: "scelte", telegram: "scelte", casa: "scelte", cartella: "cartella" }[e.campo] || e.campo}`, e.message);
   } finally { controllaModifiche(); }
 }
 

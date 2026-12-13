@@ -67,6 +67,13 @@ volumes:
 {%- if tailscale %}
   tailscale_stato:
 {%- endif %}
+  # Casa: i volumi ci sono sempre (anche con il modulo spento), così i dati restano nel backup
+  adguard_conf:
+  adguard_lavoro:
+  n8n_dati:
+  homeassistant_config:
+  evcc_dati:
+  speedtest_config:
 
 x-utente: &utente
   PUID: "{{ PUID }}"
@@ -98,6 +105,18 @@ services:
 {%- if immich %}
       - "{{ foto_porta }}:2283"
 {%- endif %}
+{%- if adguard %}
+      - "{{ adguard_porta }}:3053"
+{%- endif %}
+{%- if n8n %}
+      - "{{ n8n_porta }}:5678"
+{%- endif %}
+{%- if evcc %}
+      - "{{ evcc_porta }}:7070"
+{%- endif %}
+{%- if speedtest %}
+      - "{{ speedtest_porta }}:8099"
+{%- endif %}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -121,6 +140,15 @@ services:
       HOMEPAGE_VAR_RADARR: "{{ RADARR_API_KEY }}"
       HOMEPAGE_VAR_SONARR: "{{ SONARR_API_KEY if sonarr else '' }}"
       HOMEPAGE_VAR_LIDARR: "{{ LIDARR_API_KEY if lidarr else '' }}"
+{%- if adguard %}
+      HOMEPAGE_VAR_ADGUARD: "{{ ADGUARD_PASSWORD or ADMIN_PASSWORD }}"
+{%- endif %}
+{%- if homeassistant and ha_token %}
+      HOMEPAGE_VAR_HA: "{{ ha_token }}"
+{%- endif %}
+{%- if speedtest and speedtest_token %}
+      HOMEPAGE_VAR_SPEEDTEST: "{{ speedtest_token }}"
+{%- endif %}
     volumes:
       - ./homepage:/app/config
       # solo per mostrare lo spazio libero nel Pannello
@@ -660,6 +688,147 @@ services:
     volumes:
       - beszel_chiave:/chiave:ro
       - {{ cartella_media("", "/extra-filesystems/media", True) }}
+{%- endif %}{%- if adguard %}
+
+  # Casa — AdGuard Home: blocca pubblicità e tracker via DNS. Il DNS ascolta solo sul PC
+  # (127.0.0.1:5335): davanti c'è sempre il DNS di mediabox (lib/tailscale-dns.sh), che risponde
+  # a mediabox.local e, se AdGuard non risponde, passa da solo a un DNS normale.
+  # Pagina: http://{{ NOME_HOST }}:{{ adguard_porta }} (dietro Caddy: solo casa e Tailscale).
+  adguard:
+    image: "{{ IMG_ADGUARD }}"
+    restart: unless-stopped
+    environment:
+      TZ: "{{ TZ }}"
+    ports:
+      - "127.0.0.1:5335:53/udp"
+      - "127.0.0.1:5335:53/tcp"
+    volumes:
+      - adguard_conf:/opt/adguardhome/conf
+      - adguard_lavoro:/opt/adguardhome/work
+    labels: *custodito
+    healthcheck:
+      <<: *controllo
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      start_period: 60s
+{%- endif %}
+{%- if homeassistant %}
+
+  # Casa — Home Assistant (installazione "Container"): domotica ed energia. Usa la rete del PC
+  # per trovare i dispositivi e per HomeKit Bridge: http://{{ HOST_IP or NOME_HOST }}:8123.
+  # Priorità normale: deve restare reattivo anche quando il PC è al massimo.
+  homeassistant:
+    image: "{{ IMG_HOMEASSISTANT }}"
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: "{{ TZ }}"
+    volumes:
+      - homeassistant_config:/config
+      - /etc/localtime:/etc/localtime:ro
+      # Bluetooth (alcuni dispositivi Meross e molti sensori)
+      - /run/dbus:/run/dbus:ro
+    labels: *custodito
+    healthcheck:
+      <<: *controllo
+      test: ["CMD", "curl", "-fsS", "-m", "10", "-o", "/dev/null", "http://127.0.0.1:8123/manifest.json"]
+      start_period: 600s
+{%- endif %}
+{%- if evcc %}
+
+  # Casa — evcc: ricarica l'auto con il surplus del fotovoltaico. Si configura dalla sua pagina
+  # (http://{{ NOME_HOST }}:{{ evcc_porta }}), niente evcc.yaml. Priorità normale: deve restare reattivo.
+  evcc:
+    image: "{{ IMG_EVCC }}"
+    restart: unless-stopped
+    environment:
+      TZ: "{{ TZ }}"
+    volumes:
+      - evcc_dati:/root/.evcc
+{%- if evcc_seriale %}
+    # adattatore USB-RS485 (inverter via Modbus RTU): in evcc è /dev/ttyUSB0
+    devices:
+      - "{{ evcc_seriale }}:/dev/ttyUSB0"
+{%- endif %}
+    labels: *custodito
+    healthcheck:
+      <<: *controllo
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7070/"]
+      start_period: 120s
+{%- endif %}
+{%- if n8n %}
+
+  # Casa — n8n: automazioni. Database SQLite nel volume n8n_dati. Pagina:
+  # http://{{ NOME_HOST }}:{{ n8n_porta }}; l'utente proprietario si crea al primo accesso.
+  n8n:
+    image: "{{ IMG_N8N }}"
+    restart: unless-stopped
+    user: "{{ PUID }}:{{ PGID }}"
+    environment:
+      TZ: "{{ TZ }}"
+      GENERIC_TIMEZONE: "{{ TZ }}"
+      N8N_HOST: "{{ NOME_HOST }}"
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      N8N_EDITOR_BASE_URL: "http://{{ NOME_HOST }}:{{ n8n_porta }}/"
+      WEBHOOK_URL: "http://{{ NOME_HOST }}:{{ n8n_porta }}/"
+      # mediabox si apre in http (casa e Tailscale): il cookie "solo https" impedirebbe l'accesso
+      N8N_SECURE_COOKIE: "false"
+      # dietro Caddy: l'indirizzo vero di chi si collega arriva da lui
+      N8N_PROXY_HOPS: "1"
+      N8N_USER_FOLDER: /home/node
+      DB_TYPE: sqlite
+      DB_SQLITE_VACUUM_ON_STARTUP: "true"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # le notifiche sul telefono dai flussi: {{ '{{' }} $env.NTFY_SERVER {{ '}}' }}/{{ '{{' }} $env.NTFY_TOPIC {{ '}}' }}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NTFY_SERVER: "{{ NTFY_SERVER }}"
+      NTFY_TOPIC: "{{ NTFY_TOPIC }}"
+      # Home Assistant da n8n (usa la rete del PC)
+      HOME_ASSISTANT_URL: "http://{{ gateway }}:8123"
+    volumes:
+      - n8n_dati:/home/node/.n8n
+    cpu_shares: *sottofondo
+    labels: *custodito
+    healthcheck:
+      <<: *controllo
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      start_period: 120s
+{%- endif %}
+{%- if speedtest %}
+
+  # Casa — Speedtest Tracker: un test della velocità di Internet ogni ora. Pagina:
+  # http://{{ NOME_HOST }}:{{ speedtest_porta }} (admin@mediabox.local, password di mediabox).
+  speedtest:
+    image: "{{ IMG_SPEEDTEST }}"
+    restart: unless-stopped
+    environment:
+      <<: *utente
+      APP_KEY: "{{ SPEEDTEST_APP_KEY }}"
+      APP_URL: "http://{{ NOME_HOST }}:{{ speedtest_porta }}"
+      APP_TIMEZONE: "{{ TZ }}"
+      DISPLAY_TIMEZONE: "{{ TZ }}"
+      APP_LOCALE: "{{ LINGUA | default('it') }}"
+      DB_CONNECTION: sqlite
+      SPEEDTEST_SCHEDULE: "17 * * * *"
+      PRUNE_RESULTS_OLDER_THAN: "0"
+      ADMIN_NAME: "{{ ADMIN_USER }}"
+      ADMIN_EMAIL: "{{ ADMIN_USER }}@mediabox.local"
+      ADMIN_PASSWORD: "{{ ADMIN_PASSWORD }}"
+      # solo la prima volta: poi la soglia la scrive mediabox (SPEEDTEST_SOGLIA_MBPS)
+      THRESHOLD_ENABLED: "{{ 'true' if speedtest_soglia != '0' else 'false' }}"
+      THRESHOLD_DOWNLOAD: "{{ speedtest_soglia }}"
+    volumes:
+      - speedtest_config:/config
+    cpu_shares: *sottofondo
+    labels: *custodito
+    healthcheck:
+      <<: *controllo
+      test: ["CMD", "curl", "-fsS", "-m", "10", "-o", "/dev/null", "http://127.0.0.1:80/"]
+      start_period: 180s
 {%- endif %}
 
   # Ricerca unificata dei film (TMDB + Internet Archive + Prowlarr)
@@ -842,3 +1011,10 @@ services:
       # il database delle foto (album, volti, account): le foto stanno nella cartella dei media
       - immich_db:/volumi/immich_db
 {%- endif %}
+      # Casa: sempre nel backup, anche con il modulo spento (i dati restano)
+      - adguard_conf:/volumi/adguard_conf
+      - adguard_lavoro:/volumi/adguard_lavoro
+      - n8n_dati:/volumi/n8n_dati
+      - homeassistant_config:/volumi/homeassistant_config
+      - evcc_dati:/volumi/evcc_dati
+      - speedtest_config:/volumi/speedtest_config

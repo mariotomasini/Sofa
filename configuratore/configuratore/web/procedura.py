@@ -45,6 +45,8 @@ GRUPPI = {
     "WITH_BAZARR": "guardi", "WITH_TGARR": "guardi",
     "AGGIORNAMENTI_AUTOMATICI": "pc", "WITH_BESZEL": "pc", "WITH_FLARESOLVERR": "pc",
     "WITH_UNPACKERR": "pc",
+    "WITH_ADGUARD": "casa", "WITH_HOMEASSISTANT": "casa", "WITH_EVCC": "casa", "WITH_N8N": "casa",
+    "WITH_SPEEDTEST": "casa",
 }
 TITOLI_VOCI = {
     "WITH_SONARR": ("Serie TV", "Sonarr le scarica e le ordina per stagioni."),
@@ -68,7 +70,18 @@ TITOLI_VOCI = {
     "WITH_UNPACKERR": ("Estrai i download compressi",
                        "Unpackerr apre da solo le release in .rar, così film e puntate arrivano in Jellyfin."),
     "WITH_FLARESOLVERR": ("Aiuto per i siti protetti", "FlareSolverr serve ad alcuni indexer protetti da Cloudflare."),
+    "WITH_ADGUARD": ("Blocco della pubblicità (AdGuard Home)",
+                     "Pubblicità e tracker bloccati per tutta la casa e per i telefoni con Tailscale."),
+    "WITH_HOMEASSISTANT": ("Domotica (Home Assistant)",
+                           "Condizionatori, prese, inverter, auto e HomeKit, con HACS già installato."),
+    "WITH_EVCC": ("Ricarica dell'auto col sole (evcc)",
+                  "Carica la Tesla con il surplus del fotovoltaico. Si configura dalla sua pagina."),
+    "WITH_N8N": ("Automazioni (n8n)", "Flussi automatici tra i tuoi servizi, con le notifiche sul telefono."),
+    "WITH_SPEEDTEST": ("Velocità di Internet (Speedtest Tracker)",
+                       "Un test ogni ora e un avviso se la linea va piano. Spegnendolo i dati restano nel backup."),
 }
+# Solo Linux: AdGuard usa il DNS del PC, Home Assistant la rete del PC
+SOLO_LINUX = {"WITH_SONOS", "WITH_ADGUARD", "WITH_HOMEASSISTANT"}
 # Scelte di sistema su Windows, applicate dall'installer
 VOCI_WINDOWS = {
     "WIN_RINOMINA_PC": ("Chiama il PC \"MEDIABOX\"",
@@ -132,6 +145,30 @@ def telegram_valido(dati: dict) -> dict[str, str]:
     scelte = {"TG_API_ID": api_id, "TG_PHONE": telefono}
     if api_hash:
         scelte["TG_API_HASH"] = api_hash.lower()
+    return scelte
+
+
+def casa_valida(dati: dict) -> dict[str, str]:
+    """I campi dei moduli Casa. I token vuoti vogliono dire "tieni quello di prima"."""
+    scelte: dict[str, str] = {}
+    for campo, chiave in (("ha_token", "HA_TOKEN"), ("speedtest_token", "SPEEDTEST_TOKEN")):
+        token = "".join(str(dati.get(campo) or "").split())
+        if not token:
+            continue
+        if len(token) > 600 or not re.fullmatch(r"[A-Za-z0-9._|:=+/-]+", token):
+            raise DatiNonValidi("casa", "Il token non sembra giusto: copialo tutto, senza spazi.")
+        scelte[chiave] = token
+    if "speedtest_soglia" in dati:
+        testo = str(dati.get("speedtest_soglia") or "").strip().replace(",", ".")
+        if testo:
+            try:
+                mbps = float(testo)
+            except ValueError:
+                mbps = -1
+            if not 0 <= mbps <= 10000:
+                raise DatiNonValidi("casa", "Scrivi la soglia in Mbps, es. 50 (0 = nessun avviso).")
+            testo = f"{mbps:g}"
+        scelte["SPEEDTEST_SOGLIA_MBPS"] = testo
     return scelte
 
 
@@ -285,8 +322,9 @@ def scelte_attuali(v: dict[str, str]) -> dict:
         {"chiave": k, "titolo": TITOLI_VOCI[k][0], "descrizione": TITOLI_VOCI[k][1], "gruppo": GRUPPI[k],
          "attivo": attivo(v, k), "memoria_mb": MEMORIA_MB.get(k, 0)}
         for k, _, _ in VOCI
-        if not (k == "WITH_SONOS" and windows(v))  # su Windows la porta 445 è del sistema
+        if not (k in SOLO_LINUX and windows(v))  # es. Sonos: su Windows la porta 445 è del sistema
     ]
+    from ..servizi import casa
     risultato = {
         "voci": voci,
         "lingue": v.get("LINGUE_SOTTOTITOLI", "it,en"),
@@ -303,6 +341,13 @@ def scelte_attuali(v: dict[str, str]) -> dict:
             "indirizzo": f"http://{v.get('NOME_HOST') or 'mediabox.local'}:{v.get('TGARR_PORT') or '8765'}",
         },
         "sonos": dati_sonos(v),
+        "casa": {
+            "moduli": casa.descrizioni(v),
+            "ha_token_impostato": bool(v.get("HA_TOKEN")),
+            "speedtest_token_impostato": bool(v.get("SPEEDTEST_TOKEN")),
+            "speedtest_soglia": v.get("SPEEDTEST_SOGLIA_MBPS", ""),
+            "seriale": v.get("EVCC_SERIALE") or v.get("SERIALE_RILEVATA", ""),
+        },
         "windows": windows(v),
         "memoria_gb": memoria_gb(v),
         "poca_memoria": poca_memoria(v),
@@ -388,6 +433,8 @@ def modifiche_da_scelte(v: dict[str, str], dati: dict) -> dict[str, str]:
         scelte["DIMENSIONE_MAX_GB"] = gb
     if isinstance(dati.get("telegram"), dict):
         scelte.update(telegram_valido(dati["telegram"]))
+    if isinstance(dati.get("casa"), dict):
+        scelte.update(casa_valida(dati["casa"]))
     if "cartella" in dati:
         cartella = percorso_valido(str(dati["cartella"]), windows(v))
         if not cartella:

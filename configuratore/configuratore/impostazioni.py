@@ -228,6 +228,34 @@ class Impostazioni:
     def beszel(self) -> bool:
         return _si(self.get("WITH_BESZEL", "no"))
 
+    # --- Casa: i moduli per il server di casa (tutti spenti di base) -------------------------
+    @property
+    def adguard(self) -> bool:
+        """AdGuard Home: blocca pubblicità e tracker via DNS. Solo Linux: usa il DNS del PC
+        (lib/tailscale-dns.sh), che su Windows non c'è."""
+        return _si(self.get("WITH_ADGUARD", "no")) and not self.windows
+
+    @property
+    def n8n(self) -> bool:
+        return _si(self.get("WITH_N8N", "no"))
+
+    @property
+    def homeassistant(self) -> bool:
+        """Home Assistant usa la rete del PC (scoperta dei dispositivi, HomeKit): solo Linux."""
+        return _si(self.get("WITH_HOMEASSISTANT", "no")) and not self.windows
+
+    @property
+    def evcc(self) -> bool:
+        return _si(self.get("WITH_EVCC", "no"))
+
+    @property
+    def speedtest(self) -> bool:
+        return _si(self.get("WITH_SPEEDTEST", "no"))
+
+    def porta(self, chiave: str, predefinita: str) -> str:
+        valore = self.get(chiave, predefinita).strip()
+        return valore if valore.isdigit() and 0 < int(valore) < 65536 else predefinita
+
     @property
     def lingue_sottotitoli(self) -> list[str]:
         lingue = [x.strip().lower() for x in self.get("LINGUE_SOTTOTITOLI", "it,en").split(",") if x.strip()]

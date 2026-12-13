@@ -52,13 +52,29 @@ SERVIZI: dict[str, tuple[str, ...]] = {
     "VPN_PAESI": (),
     "WITH_UNPACKERR": (),  # tutto con le variabili: basta ricrearlo, lo fa Docker
     "WITH_BESZEL": ("beszel",),
+    # Casa: accendendo un modulo si configura e manda la notifica con l'indirizzo e il primo passo
+    "WITH_ADGUARD": ("adguard",),
+    "ADGUARD_PORT": (),
+    "ADGUARD_PASSWORD": (),
+    "WITH_N8N": ("n8n",),
+    "N8N_PORT": (),
+    "WITH_HOMEASSISTANT": ("homeassistant",),
+    "HA_TOKEN": (),  # solo nelle variabili del Pannello: lo ricrea Docker
+    "WITH_EVCC": ("evcc",),
+    "EVCC_PORT": (),
+    "EVCC_SERIALE": (),
+    "SERIALE_RILEVATA": (),
+    "WITH_SPEEDTEST": ("speedtest",),
+    "SPEEDTEST_PORT": (),
+    "SPEEDTEST_SOGLIA_MBPS": ("speedtest",),
+    "SPEEDTEST_TOKEN": (),
     "LINGUE_AUDIO": ("radarr", "sonarr"),
     "DIMENSIONE_MAX_GB": ("radarr", "sonarr"),
     "LINGUE_SOTTOTITOLI": ("bazarr",),
     "TG_API_ID": ("tgarr",),
     "TG_API_HASH": ("tgarr",),
     "TG_PHONE": ("tgarr",),
-    "NTFY_TOPIC": ("beszel",),
+    "NTFY_TOPIC": ("beszel", "speedtest"),
     "UTENTI_CASA": ("jellyfin", "navidrome", "immich"),
     "JELLYFIN_PLUGIN": ("jellyfin",),
     "TV_INTERNET": ("jellyfin",),
@@ -76,7 +92,8 @@ PREPARA = {"MEDIA_DIR"} | {k for k in SERVIZI if k.startswith("WITH_")}
 NOMI = {"qbittorrent": "qBittorrent", "radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr",
         "prowlarr": "Prowlarr", "tgarr": "Telegram (tgarr)", "bazarr": "Bazarr", "beszel": "Beszel",
         "jellyfin": "Jellyfin", "navidrome": "Navidrome", "immich": "Foto (Immich)",
-        "tvheadend": "TVHeadend"}
+        "tvheadend": "TVHeadend", "adguard": "AdGuard Home", "n8n": "n8n",
+        "homeassistant": "Home Assistant", "evcc": "evcc", "speedtest": "Speedtest Tracker"}
 
 
 @dataclass

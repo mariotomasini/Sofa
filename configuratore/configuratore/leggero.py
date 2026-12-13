@@ -30,6 +30,12 @@ MEMORIA_MB = {
     "WITH_TGARR": 600,
     "WITH_UNPACKERR": 30,
     "WITH_VPN": 40,
+    # Casa
+    "WITH_HOMEASSISTANT": 600,
+    "WITH_N8N": 400,
+    "WITH_EVCC": 80,
+    "WITH_ADGUARD": 80,
+    "WITH_SPEEDTEST": 150,
 }
 # Quelli che la modalità leggera spegne (Serie TV e Anime restano come li hai scelti)
 DA_SPEGNERE = {
@@ -40,6 +46,8 @@ DA_SPEGNERE = {
     "WITH_BESZEL": "Grafici del PC (Beszel)",
     "WITH_TGARR": "Telegram come fonte (tgarr)",
     "WITH_IMMICH": "Foto dei telefoni (Immich)",
+    "WITH_HOMEASSISTANT": "Domotica (Home Assistant)",
+    "WITH_N8N": "Automazioni (n8n)",
 }
 
 

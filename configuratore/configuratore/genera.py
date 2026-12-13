@@ -111,6 +111,31 @@ def assicura_segreti_tgarr(imp: Impostazioni, file_env: Path, chiavi: tuple[str,
     imp.valori.update(mancanti)
 
 
+def assicura_chiave_speedtest(imp: Impostazioni, file_env: Path) -> None:
+    """Speedtest Tracker cifra i suoi dati con APP_KEY (formato di Laravel): si crea la prima
+    volta e resta nel file .env, come le password dei database."""
+    if imp.get("SPEEDTEST_APP_KEY"):
+        return
+    import base64
+
+    nuova = {"SPEEDTEST_APP_KEY": "base64:" + base64.b64encode(secrets.token_bytes(32)).decode()}
+    from .menu import aggiorna_env
+
+    if file_env.exists():
+        aggiorna_env(file_env, nuova)
+    imp.valori.update(nuova)
+
+
+def seriale_evcc(imp: Impostazioni) -> str:
+    """L'adattatore USB-RS485 per evcc: quello scritto in EVCC_SERIALE, se no quello trovato dallo
+    script sul PC (SERIALE_RILEVATA). "no" = nessuno. Solo percorsi di /dev."""
+    scritto = imp.get("EVCC_SERIALE").strip()
+    if scritto.lower() == "no":
+        return ""
+    percorso = scritto or imp.get("SERIALE_RILEVATA").strip()
+    return percorso if re.fullmatch(r"/dev/[A-Za-z0-9_./:+-]+", percorso) and ".." not in percorso else ""
+
+
 def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
     if imp.tgarr:
         assicura_segreti_tgarr(imp, cartella_generato.parent / ".env")
@@ -120,6 +145,12 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         assicura_account_soulseek(imp, cartella_generato.parent / ".env")
     if imp.sonos:
         assicura_password_sonos(imp, cartella_generato.parent / ".env")
+    if imp.speedtest:
+        assicura_chiave_speedtest(imp, cartella_generato.parent / ".env")
+    from .servizi import casa
+
+    # un modulo spento, se si riaccende, manda di nuovo la notifica con l'indirizzo
+    casa.dimentica_spenti(imp.valori, cartella_generato.parent)
     valori = dict(imp.valori)
     # la chiave TMDB è facoltativa: senza, Cerca usa fonti gratuite
     for chiave in ("ADMIN_PASSWORD", "RADARR_API_KEY", "PROWLARR_API_KEY"):
@@ -161,6 +192,21 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         beszel=imp.beszel,
         tgarr=imp.tgarr,
         tailscale=imp.tailscale_docker,
+        # Casa
+        adguard=imp.adguard,
+        adguard_porta=imp.porta("ADGUARD_PORT", "3053"),
+        n8n=imp.n8n,
+        n8n_porta=imp.porta("N8N_PORT", "5678"),
+        homeassistant=imp.homeassistant,
+        ha_token=imp.get("HA_TOKEN").strip(),
+        evcc=imp.evcc,
+        evcc_porta=imp.porta("EVCC_PORT", "7070"),
+        evcc_seriale=seriale_evcc(imp) if imp.evcc else "",
+        speedtest=imp.speedtest,
+        speedtest_porta=imp.porta("SPEEDTEST_PORT", "8099"),
+        speedtest_token=imp.get("SPEEDTEST_TOKEN").strip(),
+        speedtest_soglia=f"{casa.soglia_speedtest(imp.valori):g}",
+        casa=imp.adguard or imp.n8n or imp.homeassistant or imp.evcc or imp.speedtest,
         tailscale_socket=not imp.windows,
         gateway=gateway(imp.get("SUBNET", "172.28.64.0/24")),
         tv=imp.dvb or bool(imp.hdhomerun),

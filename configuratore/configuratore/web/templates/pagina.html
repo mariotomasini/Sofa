@@ -133,6 +133,41 @@
           <p class="aiuto">Sonos vede tutta la musica di mediabox, anche quella che arriva dopo (la sua libreria si aggiorna da sola, o da Libreria musicale → Aggiorna). Non può cambiare né cancellare niente.</p>
         </div>
         {%- endif %}
+        <h2>Casa</h2>
+        <p class="aiuto">mediabox come server di casa. Ogni programma ha la sua pagina, che si apre solo da casa o con Tailscale. Quando lo accendi ti arriva una notifica con l'indirizzo e il primo passo.</p>
+        <div class="schede-scelta">
+          {% for v in s.voci or [] if v.gruppo == "casa" %}
+          <label class="scelta" for="voce-{{ v.chiave }}">
+            <input type="checkbox" id="voce-{{ v.chiave }}" data-voce="{{ v.chiave }}"{% if v.memoria_mb %} data-memoria="{{ v.memoria_mb }}"{% endif %}{% if v.attivo %} checked{% endif %}>
+            <span class="interruttore" aria-hidden="true"></span>
+            <span><strong>{{ v.titolo }}{% if s.poca_memoria and v.memoria_mb %} <em class="pesante">circa {{ v.memoria_mb }} MB</em>{% endif %}</strong><small>{{ v.descrizione }}</small></span>
+          </label>
+          {% endfor %}
+        </div>
+        {%- set moduli = (s.casa.moduli if s.casa else {}) %}
+        {%- set voce_di = {"adguard": "WITH_ADGUARD", "homeassistant": "WITH_HOMEASSISTANT", "evcc": "WITH_EVCC", "n8n": "WITH_N8N", "speedtest": "WITH_SPEEDTEST"} %}
+        {%- for codice, m in moduli.items() %}
+        <div class="lingue primi-passi" id="casa-{{ codice }}" data-casa="{{ voce_di[codice] }}">
+          <h3>{{ m.nome }}: primi passi</h3>
+          <a class="bottone contorno solo-impostazioni" href="{{ m.indirizzo }}" target="_blank" rel="noopener">Apri {{ m.nome }} ↗</a>
+          <ol class="aiuto">
+            {%- for passo in m.passi %}
+            <li>{{ passo }}</li>
+            {%- endfor %}
+          </ol>
+          {%- if codice == "homeassistant" %}
+          <label class="campo" for="ha-token">Token di Home Assistant (per il Pannello, facoltativo)</label>
+          <input id="ha-token" type="password" autocomplete="off" spellcheck="false" placeholder="{{ 'Lascia vuoto per tenere quello attuale' if s.casa.ha_token_impostato else 'Incolla il token a lungo termine' }}">
+          {%- elif codice == "speedtest" %}
+          <label class="campo" for="speedtest-soglia">Avvisami se il download scende sotto (Mbps)</label>
+          <input id="speedtest-soglia" type="text" inputmode="decimal" value="{{ s.casa.speedtest_soglia }}" placeholder="es. 50 (vuoto = nessun avviso)" autocomplete="off">
+          <label class="campo" for="speedtest-token">Token di Speedtest Tracker (per il Pannello, facoltativo)</label>
+          <input id="speedtest-token" type="password" autocomplete="off" spellcheck="false" placeholder="{{ 'Lascia vuoto per tenere quello attuale' if s.casa.speedtest_token_impostato else 'Incolla il token API' }}">
+          {%- elif codice == "evcc" and s.casa.seriale %}
+          <p class="aiuto">Adattatore USB-RS485 trovato ({{ s.casa.seriale }}): in evcc usa <code>/dev/ttyUSB0</code>.</p>
+          {%- endif %}
+        </div>
+        {%- endfor %}
         <h2>Manutenzione</h2>
         <div class="schede-scelta">
           {% for v in s.voci or [] if v.gruppo == "pc" %}

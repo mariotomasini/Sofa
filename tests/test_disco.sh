@@ -80,5 +80,29 @@ verifica "l'esito finisce nel registro" 'grep -q "	slskd	ok$" "$richieste/riavvi
 rispondi_richieste_riavvio >/dev/null
 verifica "senza richieste non si tocca niente" '[[ ! -s "$registro" ]]'
 
+# evcc: l'adattatore USB-RS485 collegato o staccato
+configuratore_genera() { echo "genera" >> "$registro"; }
+export SERIALI_DIR="$prova/seriali"
+mkdir -p "$SERIALI_DIR"
+: > "$registro"
+controlla_seriale
+verifica "evcc spento: l'adattatore non interessa" '[[ ! -s "$registro" ]]'
+printf 'WITH_EVCC=si\n' >> "$ENV_FILE"
+touch "$SERIALI_DIR/usb-FTDI_RS485-if00"
+controlla_seriale
+verifica "adattatore collegato: rigenera e ricrea solo evcc" \
+  'grep -qx genera "$registro" && grep -qx "compose up -d evcc" "$registro" && [[ "$(leggi_env SERIALE_RILEVATA "$ENV_FILE")" == "$SERIALI_DIR/usb-FTDI_RS485-if00" ]]'
+: > "$registro"
+controlla_seriale
+verifica "niente cambia: niente si rifà" '[[ ! -s "$registro" ]]'
+rm "$SERIALI_DIR/usb-FTDI_RS485-if00"
+controlla_seriale
+verifica "adattatore staccato: evcc riparte senza" 'grep -qx "compose up -d evcc" "$registro" && [[ -z "$(leggi_env SERIALE_RILEVATA "$ENV_FILE")" ]]'
+: > "$registro"
+printf 'EVCC_SERIALE=/dev/ttyUSB3\n' >> "$ENV_FILE"
+touch "$SERIALI_DIR/usb-altro"
+controlla_seriale
+verifica "scelto a mano nel .env: non si tocca" '[[ ! -s "$registro" ]]'
+
 if ((fallimenti)); then echo "✘ $fallimenti test falliti"; exit 1; fi
 echo "✔ Test del disco dei media e dei riavvii dalla pagina"

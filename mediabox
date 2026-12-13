@@ -86,6 +86,8 @@ aggiorna_ip() {
   if tailscale_sul_pc; then scrivi_env TAILSCALE_HOST si "$ENV_FILE"; else scrivi_env TAILSCALE_HOST no "$ENV_FILE"; fi
   ip="$(tailscale_cmd ip -4 2>/dev/null | head -n1 || true)"
   [[ "$ip" == 100.* ]] && scrivi_env TAILSCALE_IP "$ip" "$ENV_FILE"
+  # evcc: l'adattatore USB-RS485 per l'inverter, se è collegato (nome stabile in /dev/serial/by-id)
+  scrivi_env SERIALE_RILEVATA "$(seriale_collegata)" "$ENV_FILE"
   return 0
 }
 
@@ -317,7 +319,14 @@ case "$comando" in
     # chi aveva già mediabox riceve qui il controllo dei dischi, senza scrivere niente sul PC
     [[ -f /etc/systemd/system/mediabox-disco.timer ]] || installa_controllo_dischi || true
     # ...e mediabox.local anche fuori casa, con Tailscale
-    [[ -f /etc/systemd/system/mediabox-tailscale-dns.service ]] || installa_dns_tailscale || true ;;
+    [[ -f /etc/systemd/system/mediabox-tailscale-dns.service ]] || installa_dns_tailscale || true
+    # il DNS di mediabox (con AdGuard filtra anche la pubblicità): se lo script è più nuovo del servizio
+    # che gira (aggiornamento di mediabox), riparte con quello nuovo
+    if [[ -f /etc/systemd/system/mediabox-tailscale-dns.service \
+          && "$MEDIABOX_DIR/lib/tailscale-dns.sh" -nt /run/mediabox-dns.avviato ]]; then
+      chmod +x "$MEDIABOX_DIR/lib/tailscale-dns.sh" 2>/dev/null || true
+      systemctl restart mediabox-tailscale-dns.service >/dev/null 2>&1 || true
+    fi ;;
   dischi)
     controlla_installazione
     # le installazioni di prima non hanno ancora il controllo dei dischi dal browser
@@ -327,7 +336,8 @@ case "$comando" in
     info "Nel browser li trovi in $(indirizzo_principale)/impostazioni/ (Spazio)" ;;
   controlla-disco)
     # avviato ogni minuto dal timer di systemd; esegue anche i "Riavvia" della pagina Controllo servizi
-    controlla_installazione; prepara_docker; rispondi_richieste_riavvio || true; controlla_disco ;;
+    controlla_installazione; prepara_docker; rispondi_richieste_riavvio || true; controlla_disco
+    controlla_seriale || true ;;
   leggi-dischi)
     # avviato da systemd quando la pagina chiede di rileggere i dischi
     rispondi_richiesta_dischi ;;
@@ -363,7 +373,7 @@ case "$comando" in
     registro_aggiornamento
     "$MEDIABOX_DIR/mediabox" update >> "$MEDIABOX_DIR/aggiornamenti.log" 2>&1 || true
     case "$(grep -o '"fase": "[a-z_]*"' "$MEDIABOX_DIR/aggiornamento.stato" 2>/dev/null)" in
-      *fatto*) notifica_ntfy "mediabox aggiornato alla versione $(versione_installata)." ;;
+      *fatto*) notifica_ntfy "mediabox aggiornato alla versione $(versione_installata).$(novita)" ;;
       *errore*) notifica_ntfy "L'aggiornamento di mediabox non è riuscito: apri le impostazioni (/impostazioni) per vedere perché." ;;
     esac ;;
   versione)

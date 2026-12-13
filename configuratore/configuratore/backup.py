@@ -36,7 +36,11 @@ ESEMPIO_NEL_BACKUP = "env.example"
 # riempirebbero il disco di sistema
 TENUTI = 7
 # La cache di Jellyfin (immagini ridimensionate, transcodifiche) non serve.
-ESCLUSI = ("jellyfin_config/cache", "jellyfin_config/log", "jellyfin_config/transcodes")
+ESCLUSI = ("jellyfin_config/cache", "jellyfin_config/log", "jellyfin_config/transcodes",
+           # Home Assistant: registri e voci già pronunciate si rifanno da soli
+           "homeassistant_config/home-assistant.log", "homeassistant_config/tts",
+           # AdGuard: l'elenco delle singole richieste (può pesare centinaia di MB); le statistiche restano
+           "adguard_lavoro/data/querylog.json")
 
 
 def _filtro(info_tar: tarfile.TarInfo) -> tarfile.TarInfo | None:

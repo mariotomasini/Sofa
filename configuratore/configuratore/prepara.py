@@ -37,7 +37,7 @@ CARTELLE_DATI = [
 ]
 
 # i volumi dei programmi che girano come PUID:PGID: Docker li crea di root, e senza permessi non partono
-VOLUMI_UTENTE = ["jellyfin_config", "cerca_dati", "navidrome_dati", "slskd_dati"]
+VOLUMI_UTENTE = ["jellyfin_config", "cerca_dati", "navidrome_dati", "slskd_dati", "n8n_dati"]
 
 
 def _chown(percorso: Path, uid: int, gid: int, ricorsivo: bool = False) -> None:
@@ -216,3 +216,9 @@ def prepara(imp: Impostazioni, cartella_mediabox: Path) -> None:
     if prepara_jellyfin(imp):
         segna_da_riavviare(cartella_mediabox, "jellyfin")
     ok("Indirizzo /jellyfin impostato")
+    if imp.homeassistant:
+        from .servizi.homeassistant import prepara as prepara_homeassistant
+
+        # le integrazioni personalizzate (HACS, Midea, Meross, Solarman): Home Assistant le legge all'avvio
+        if prepara_homeassistant():
+            segna_da_riavviare(cartella_mediabox, "homeassistant")

@@ -14,6 +14,14 @@ notifica_ntfy() {
   curl -fsS -m 20 -H "Title: mediabox" -d "$1" "${server:-https://ntfy.sh}/$topic" >/dev/null 2>&1 || true
 }
 
+# Le novità della versione (file NOVITA, una riga), da aggiungere alla notifica dell'aggiornamento
+novita() {
+  local riga
+  riga="$(head -n1 "$MEDIABOX_DIR/NOVITA" 2>/dev/null | tr -d '\r')"
+  [[ -n "$riga" ]] && printf ' %s' "$riga"
+  return 0
+}
+
 # Lo stato che la pagina delle impostazioni mostra: fase e messaggio
 # fasi: controllo | scarico | installo | fatto | aggiornato | errore | in_attesa
 stato_aggiornamento() {

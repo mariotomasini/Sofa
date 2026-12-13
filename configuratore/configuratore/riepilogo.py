@@ -117,6 +117,14 @@ def stampa_indirizzi(imp: Impostazioni) -> None:
 
         print("  Nell'app Immich (foto) scrivi come server:")
         print(f"    {indirizzo_telefono(imp)}")
+    from .servizi import casa
+
+    moduli = [c for c in casa.MODULI if casa.attivo(imp.valori, c)]
+    if moduli:
+        print("\n  Casa (ognuno con la sua porta, solo da casa o con Tailscale):")
+        for codice in moduli:
+            indirizzo = (casa.indirizzo_ip if codice == "homeassistant" else casa.indirizzo)(imp.valori, codice)
+            print(f"    {casa.MODULI[codice].nome:<18} {indirizzo}")
 
 
 def stampa_riepilogo(imp: Impostazioni, esito: Esito) -> None:
@@ -151,6 +159,16 @@ def stampa_riepilogo(imp: Impostazioni, esito: Esito) -> None:
         attivi.append("Beszel (grafici e avvisi del PC)")
     if imp.dvb:
         attivi.append("TVHeadend (tuner USB)")
+    if imp.adguard:
+        attivi.append("AdGuard Home (pubblicità e tracker bloccati via DNS, in casa e su Tailscale)")
+    if imp.homeassistant:
+        attivi.append("Home Assistant (domotica ed energia, con HACS, Midea, Meross e Solarman)")
+    if imp.evcc:
+        attivi.append("evcc (ricarica dell'auto con il sole)")
+    if imp.n8n:
+        attivi.append("n8n (automazioni)")
+    if imp.speedtest:
+        attivi.append("Speedtest Tracker (velocità di Internet ogni ora)")
     if imp.hdhomerun:
         attivi.append(f"HDHomeRun ({imp.hdhomerun})")
     for a in attivi:

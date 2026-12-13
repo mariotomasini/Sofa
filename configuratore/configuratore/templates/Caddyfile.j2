@@ -108,6 +108,13 @@
 	redir /foto http://{host}:{{ foto_porta }}/ 302
 	redir /foto/ http://{host}:{{ foto_porta }}/ 302
 {%- endif %}
+{%- if casa %}
+	# Casa: ogni modulo ha la sua porta (non sanno stare sotto un percorso); qui solo il rimando
+{%- endif %}
+{%- for attivo_m, perc, porta_m in [(adguard, "/adguard", adguard_porta), (homeassistant, "/casa", "8123"), (evcc, "/evcc", evcc_porta), (n8n, "/n8n", n8n_porta), (speedtest, "/speedtest", speedtest_porta)] if attivo_m %}
+	redir {{ perc }} http://{host}:{{ porta_m }}/ 302
+	redir {{ perc }}/ http://{host}:{{ porta_m }}/ 302
+{%- endfor %}
 {%- if bazarr %}
 	handle /bazarr* {
 		import pannello
@@ -168,6 +175,10 @@
 	redir /foto http://{host}:{{ foto_porta }}/ 302
 	redir /foto/ http://{host}:{{ foto_porta }}/ 302
 {%- endif %}
+{%- for attivo_m, perc, porta_m in [(adguard, "/adguard", adguard_porta), (homeassistant, "/casa", "8123"), (evcc, "/evcc", evcc_porta), (n8n, "/n8n", n8n_porta), (speedtest, "/speedtest", speedtest_porta)] if attivo_m %}
+	redir {{ perc }} http://{host}:{{ porta_m }}/ 302
+	redir {{ perc }}/ http://{host}:{{ porta_m }}/ 302
+{%- endfor %}
 
 	# caratteri e logo di Cerca, per lo stile del Pannello
 	handle_path /cerca/static/* {
@@ -202,6 +213,67 @@
 	handle {
 		# Caddy non mette limiti di peso né di tempo: vanno bene anche i video lunghi
 		reverse_proxy immich-server:2283
+	}
+}
+{%- endif %}
+
+{%- if adguard %}
+
+# --- AdGuard Home: la sua pagina chiede utente e password (quelli di mediabox) -------
+:3053 {
+	@fuori not remote_ip private_ranges 100.64.0.0/10
+	handle @fuori {
+		respond "mediabox è raggiungibile solo dalla rete di casa o da Tailscale." 403
+	}
+
+	encode gzip
+	handle {
+		reverse_proxy adguard:3000
+	}
+}
+{%- endif %}
+{%- if n8n %}
+
+# --- n8n: chiede da sé email e password (l'utente proprietario) ----------------------
+:5678 {
+	@fuori not remote_ip private_ranges 100.64.0.0/10
+	handle @fuori {
+		respond "mediabox è raggiungibile solo dalla rete di casa o da Tailscale." 403
+	}
+
+	encode gzip
+	handle {
+		reverse_proxy n8n:5678
+	}
+}
+{%- endif %}
+{%- if evcc %}
+
+# --- evcc: ha la sua password di amministrazione (la scegli al primo accesso) ------
+:7070 {
+	@fuori not remote_ip private_ranges 100.64.0.0/10
+	handle @fuori {
+		respond "mediabox è raggiungibile solo dalla rete di casa o da Tailscale." 403
+	}
+
+	encode gzip
+	handle {
+		reverse_proxy evcc:7070
+	}
+}
+{%- endif %}
+{%- if speedtest %}
+
+# --- Speedtest Tracker: chiede da sé email e password -------------------------
+:8099 {
+	@fuori not remote_ip private_ranges 100.64.0.0/10
+	handle @fuori {
+		respond "mediabox è raggiungibile solo dalla rete di casa o da Tailscale." 403
+	}
+
+	encode gzip
+	handle {
+		reverse_proxy speedtest:80
 	}
 }
 {%- endif %}
