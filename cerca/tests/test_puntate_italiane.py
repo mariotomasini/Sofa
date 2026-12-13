@@ -328,3 +328,56 @@ def test_forza_niente_in_italiano(tmp_path, monkeypatch):
     p = PuntateItaliane(Config(), Archivio(tmp_path / "c.db"), serie, FintoProwlarr(), download)
     assert "non la trovo" in asyncio.run(p.forza(7, [9]))
     assert not download.avviati and serie.cercate == [[9]]
+
+
+# --- anime numerati di fila e ricerca chiesta a Sonarr ------------------------------------------
+
+def test_numero_assoluto_degli_anime():
+    from app.prowlarr import numero_assoluto
+
+    assert numero_assoluto("Yomi no Tsugai - 02 [ITA] (1080p)") == 2
+    assert numero_assoluto("[SubsPlease] Yomi no Tsugai - 13v2 (1080p) [ABCD].mkv") == 13
+    assert numero_assoluto("One Piece Ep 1071 ITA") == 1071
+    assert numero_assoluto("Yomi no Tsugai (2026) - 03 ITA") == 3  # l'anno non è una puntata
+    assert numero_assoluto("Mare.Fuori.S05E01.ITA") is None  # con la stagione vale quella
+    assert numero_assoluto("Yomi no Tsugai - 1080p ITA") is None
+    assert numero_assoluto("Yomi no Tsugai ITA") is None
+
+
+def test_scegli_anime_numerato_di_fila():
+    da_fila = {**ris("a", "Yomi no Tsugai - 02 [ITA] (1080p)", ""), "assoluto": 2}
+    altra = {**ris("b", "Yomi no Tsugai - 03 [ITA] (1080p)", ""), "assoluto": 3}
+    # (id puntata, stagione, numero, numero assoluto)
+    assert scegli([altra, da_fila], [(31, 1, 2, 2)], "it", set()) == [(da_fila, [31])]
+    # senza numero assoluto conosciuto non si indovina
+    assert scegli([da_fila], [(31, 1, 2)], "it", set()) == []
+
+
+class SerieDaMigliorareChiedeSonarr(SerieDaMigliorare):
+    def __init__(self):
+        super().__init__(mancanti=False)
+        self.chieste_a_sonarr = []
+
+    async def cerca_puntate(self, episodi):
+        self.chieste_a_sonarr.append(list(episodi))
+
+
+def test_quelle_che_cerca_non_trova_le_cerca_anche_sonarr(tmp_path, monkeypatch):
+    """Come la lente della serie: Sonarr capisce nomi che Cerca non riconosce e sostituisce il file."""
+    monkeypatch.setenv("PROWLARR_API_KEY", "k")
+    serie = SerieDaMigliorareChiedeSonarr()
+    p = PuntateItaliane(Config(), Archivio(tmp_path / "c.db"), serie, FintoProwlarr(), FintoDownload())
+    assert asyncio.run(p.giro(da_migliorare=True)) == 0  # su Prowlarr niente per Yaga
+    assert serie.chieste_a_sonarr == [[21, 22]]  # la 23 è già in italiano
+    # il giro normale (senza le puntate da migliorare) non disturba Sonarr
+    serie.chieste_a_sonarr.clear()
+    asyncio.run(p.giro())
+    assert serie.chieste_a_sonarr == []
+
+
+def test_quelle_trovate_da_cerca_non_si_chiedono_a_sonarr(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROWLARR_API_KEY", "k")
+    serie = SerieDaMigliorareChiedeSonarr()
+    p = PuntateItaliane(Config(), Archivio(tmp_path / "c.db"), serie, ProwlarrYaga(), FintoDownload())
+    assert asyncio.run(p.giro(da_migliorare=True)) == 1  # la stagione intera copre la 1 e la 2
+    assert serie.chieste_a_sonarr == []
