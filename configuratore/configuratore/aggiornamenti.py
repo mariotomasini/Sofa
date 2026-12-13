@@ -48,7 +48,7 @@ ATTESE_RETE = (5, 20, 40)  # secondi tra un tentativo e l'altro, se la rete ha u
 DA_LASCIARE = {
     ".git", ".env", "generato", "backup", "dischi.json", "installazione.log", "installazione.stato",
     ".configurazione-pronta", ".da-applicare", ".da-aggiornare", "aggiornamenti.log", STATO, INSTALLATA,
-    ".dischi-da-leggere", "dischi.json.nuovo", ".disco-scollegato", "cartella-media",
+    ".dischi-da-leggere", "dischi.json.nuovo", ".disco-scollegato", "cartella-media", ".trasloco-fatto",
 }
 SALTA = {"__pycache__", ".pytest_cache", ".ruff_cache", "node_modules"}
 COMPONENTI = {"cerca": "cerca", "configuratore": "configuratore"}

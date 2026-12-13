@@ -788,7 +788,7 @@ La configurazione di mediabox viaggia con il disco di film e musica: sul PC nuov
 mediabox trasloco
 ```
 
-Fa un backup fresco nella cartella `configurazione-mediabox/` del disco dei media, controlla che si possa aprire e ti chiede se spegnere mediabox (consigliato: così sul disco non cambia più niente). Se il PC di adesso non si accende più, va bene lo stesso: sul disco c'è la copia della notte prima.
+Fa un backup fresco nella cartella `configurazione-mediabox/` del disco dei media, controlla che si possa aprire e ti chiede se spegnere mediabox (consigliato: così sul disco non cambia più niente). Spegnendolo, il PC smette anche di farsi trovare come `mediabox.local` e non si riaccende da solo con l'aggiornamento della notte: se no, finché resta acceso, il browser e le app andrebbero lì invece che al PC nuovo. Per farlo tornare mediabox: `mediabox up`. Se il PC di adesso non si accende più, va bene lo stesso: sul disco c'è la copia della notte prima.
 
 **Sul PC nuovo**, collega il disco e installa mediabox come la prima volta (`./install.sh` su Linux, `installa.cmd` su Windows). L'installer:
 
