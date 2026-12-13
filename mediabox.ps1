@@ -78,7 +78,7 @@ function Mostra-Stato {
 function Esegui-Backup {
     Scrivi-Titolo "Backup"
     Scrivi-Info "Spengo i servizi per un minuto, così il backup è completo…"
-    Senza-Stderr { Invoca-Compose stop *> $null }
+    Senza-Stderr { Invoca-Compose stop -t 60 *> $null }
     Invoca-Compose run --rm -T configuratore backup | Out-Host
     $esito = $LASTEXITCODE
     Senza-Stderr { Invoca-Compose start *> $null }

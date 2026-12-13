@@ -92,7 +92,8 @@ aggiorna_ip() {
 backup() {
   titolo "Backup"
   info "Spengo i servizi per un minuto, così il backup è completo…"
-  compose stop >/dev/null
+  # fino a un minuto per spegnersi bene: così i database salvano tutto prima della copia
+  compose stop -t 60 >/dev/null
   if compose run --rm -T configuratore backup; then
     esito=0
   else

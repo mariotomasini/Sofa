@@ -355,3 +355,19 @@ def test_restore_a_mano_su_un_pc_nuovo_rimette_anche_i_programmi_non_ancora_acce
     assert (volumi / "lidarr_config" / "config.xml").read_text() == "LIDARR"
     assert (volumi / "radarr_config" / "config.xml").read_text() == "DAL BACKUP"
     assert leggi_env(mediabox / ".env") == valori
+
+
+def test_il_backup_tiene_le_ultime_modifiche_dei_database(ambiente):
+    """Il -wal di SQLite ha le modifiche non ancora trascritte (es. un indexer appena aggiunto)."""
+    volumi, mediabox, _ = ambiente
+    (volumi / "prowlarr_config").mkdir()
+    (volumi / "prowlarr_config" / "prowlarr.db").write_bytes(b"db")
+    (volumi / "prowlarr_config" / "prowlarr.db-wal").write_bytes(b"indexer nuovo")
+    (volumi / "prowlarr_config" / "prowlarr.db-shm").write_bytes(b"indice")
+    (volumi / "prowlarr_config" / "prowlarr.pid").write_text("7")
+    imp = Impostazioni({"PUID": str(os.getuid()), "PGID": str(os.getgid())})
+    with tarfile.open(backup.backup(imp, mediabox)) as tar:
+        nomi = tar.getnames()
+    assert "volumi/prowlarr_config/prowlarr.db-wal" in nomi
+    assert "volumi/prowlarr_config/prowlarr.db-shm" not in nomi
+    assert "volumi/prowlarr_config/prowlarr.pid" not in nomi

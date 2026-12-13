@@ -43,7 +43,10 @@ def _filtro(info_tar: tarfile.TarInfo) -> tarfile.TarInfo | None:
     nome = info_tar.name.removeprefix("./")
     if any(nome.startswith(f"volumi/{e}") for e in ESCLUSI):
         return None
-    if nome.endswith((".pid", "-shm", "-wal")) and "cerca" not in nome:
+    # Il file -wal di SQLite contiene le ultime modifiche non ancora trascritte nel database
+    # (es. un indexer appena aggiunto in Prowlarr): va copiato, se no si perdono. Il -shm invece
+    # è solo un indice in memoria e SQLite lo rifà da sé.
+    if nome.endswith((".pid", "-shm")) and "cerca" not in nome:
         return None
     return info_tar
 
