@@ -182,6 +182,7 @@ UNIT
 
 # mediabox è un server: se il PC si sospende (coperchio chiuso, inattività) si ferma tutto,
 # anche Tailscale e i download. Sui portatili con Ubuntu la sospensione è attiva di serie.
+# Restano accesi anche lo schermo, i dischi USB e il Wi-Fi (niente risparmio energetico).
 impedisci_sospensione() {
   [[ -d /run/systemd/system ]] || return 0
   if [[ "$(leggi_env SOSPENSIONE "$ENV_FILE")" == "si" ]]; then
@@ -190,17 +191,76 @@ impedisci_sospensione() {
   fi
   sudo mkdir -p /etc/systemd/logind.conf.d
   sudo tee /etc/systemd/logind.conf.d/mediabox.conf >/dev/null <<CONF
-# mediabox: il PC resta acceso anche con il coperchio chiuso
+# mediabox: il PC resta acceso anche con il coperchio chiuso, senza toccare niente
+# o premendo per sbaglio il tasto di sospensione
 [Login]
 HandleLidSwitch=ignore
 HandleLidSwitchExternalPower=ignore
 HandleLidSwitchDocked=ignore
+HandleSuspendKey=ignore
+HandleHibernateKey=ignore
 IdleAction=ignore
 CONF
-  sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1 || true
+  sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target \
+    suspend-then-hibernate.target >/dev/null 2>&1 || true
   # rilegge le impostazioni senza chiudere la sessione
   sudo systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
   ok "Il PC non si sospende più, nemmeno con il coperchio chiuso"
+  tieni_sempre_acceso
+}
+
+# Schermo, dischi USB e Wi-Fi: niente risparmio energetico (anche con il desktop di Ubuntu)
+tieni_sempre_acceso() {
+  # a ogni accensione: schermo del terminale e porte USB (lib/sempre-acceso.sh)
+  sudo chmod +x "$MEDIABOX_DIR/lib/sempre-acceso.sh"
+  sudo install -m 0644 "$MEDIABOX_DIR/lib/mediabox-sempre-acceso.service" /etc/systemd/system/mediabox-sempre-acceso.service
+  sudo sed -i "s#/opt/mediabox#$MEDIABOX_DIR#g" /etc/systemd/system/mediabox-sempre-acceso.service
+  # le porte USB dei dischi collegati dopo l'accensione
+  sudo tee /etc/udev/rules.d/50-mediabox-usb.rules >/dev/null <<'REGOLA'
+# mediabox: le porte USB (e il disco dei film) non vanno mai in pausa
+ACTION=="add", SUBSYSTEM=="usb", TEST=="power/control", ATTR{power/control}="on"
+REGOLA
+  sudo udevadm control --reload >/dev/null 2>&1 || true
+  sudo systemctl daemon-reload
+  sudo systemctl enable mediabox-sempre-acceso.service >/dev/null 2>&1 || true
+  sudo systemctl restart mediabox-sempre-acceso.service >/dev/null 2>&1 || true
+  # Wi-Fi: il risparmio energetico lo rende lento e a volte lo stacca (vale solo con NetworkManager)
+  if [[ -d /etc/NetworkManager/conf.d ]]; then
+    printf '# mediabox: Wi-Fi senza risparmio energetico\n[connection]\nwifi.powersave = 2\n' \
+      | sudo tee /etc/NetworkManager/conf.d/mediabox-wifi.conf >/dev/null
+    sudo systemctl reload NetworkManager >/dev/null 2>&1 || true
+  fi
+  # Desktop di Ubuntu (GNOME): lo schermo non si spegne e il PC non si sospende dopo l'inattività
+  if command -v dconf >/dev/null 2>&1 && [[ -d /etc/dconf ]]; then
+    sudo mkdir -p /etc/dconf/profile /etc/dconf/db/local.d/locks
+    if [[ ! -f /etc/dconf/profile/user ]]; then
+      printf 'user-db:user\nsystem-db:local\n' | sudo tee /etc/dconf/profile/user >/dev/null
+    elif ! grep -q '^system-db:local' /etc/dconf/profile/user; then
+      echo 'system-db:local' | sudo tee -a /etc/dconf/profile/user >/dev/null
+    fi
+    sudo tee /etc/dconf/db/local.d/00-mediabox >/dev/null <<'DCONF'
+# mediabox: schermo sempre acceso, niente sospensione dopo l'inattività
+[org/gnome/desktop/session]
+idle-delay=uint32 0
+
+[org/gnome/settings-daemon/plugins/power]
+sleep-inactive-ac-type='nothing'
+sleep-inactive-battery-type='nothing'
+idle-dim=false
+DCONF
+    sudo tee /etc/dconf/db/local.d/locks/mediabox >/dev/null <<'BLOCCHI'
+/org/gnome/desktop/session/idle-delay
+/org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-type
+/org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-type
+BLOCCHI
+    # anche la schermata di accesso (GDM), quando nessuno è entrato
+    if [[ -f /etc/dconf/profile/gdm ]]; then
+      sudo mkdir -p /etc/dconf/db/gdm.d
+      sudo cp /etc/dconf/db/local.d/00-mediabox /etc/dconf/db/gdm.d/00-mediabox
+    fi
+    sudo dconf update >/dev/null 2>&1 || true
+  fi
+  ok "Schermo, dischi USB e Wi-Fi sempre accesi (niente risparmio energetico)"
 }
 
 # Le impostazioni salvate dal browser si applicano da sole: systemd guarda il file .da-applicare

@@ -168,6 +168,25 @@
             <li>Tocca <strong>Connect</strong> e consenti la VPN.</li>
             <li>Apri l'indirizzo qui sopra (nell'app Jellyfin: lo stesso indirizzo seguito da <code>/jellyfin</code>).</li>
           </ol>
+          <div id="fc-dns" hidden>
+            <h3>Lo stesso indirizzo di casa, anche fuori</h3>
+            <p class="aiuto">Perché <strong id="fc-nome-locale">mediabox.local</strong> funzioni anche fuori casa,
+              Tailscale deve sapere che quel nome è di questo PC. Te lo sistemo io, una volta sola:</p>
+            <ol class="aiuto">
+              <li>apri <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noopener">login.tailscale.com → Settings → Keys</a>
+                e premi <strong>Generate access token</strong> (va bene la scadenza proposta);</li>
+              <li>copia la chiave (inizia con <code>tskey-api-</code>) e incollala qui:</li>
+            </ol>
+            <label class="campo" for="fc-chiave">Chiave API di Tailscale</label>
+            <input type="password" id="fc-chiave" autocomplete="off" spellcheck="false" placeholder="tskey-api-…">
+            <div class="comandi-aggiornamento">
+              <button type="button" class="bottone" id="fc-configura">Sistema mediabox.local</button>
+            </div>
+            <p class="aiuto">Non la salvo: serve solo adesso. Toglie anche la scadenza dell'accesso di mediabox.
+              Se preferisci farlo a mano: login.tailscale.com → <strong>DNS</strong> → <strong>Add nameserver</strong> → <strong>Custom</strong>,
+              scrivi <strong id="fc-ip-dns">l'indirizzo 100.x</strong>, attiva <strong>Restrict to domain</strong> e scrivi il nome qui sopra.</p>
+            <p class="messaggio" id="fc-dns-stato" role="status"></p>
+          </div>
         </div>
       </section>
 

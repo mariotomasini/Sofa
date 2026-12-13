@@ -95,6 +95,8 @@ L'installer non fa domande nel terminale (a parte la password del tuo utente, pe
 
 La prima volta ci vogliono **10-20 minuti**, a seconda della connessione.
 
+mediabox è un server, quindi su Linux l'installer lo tiene **sempre acceso**: il PC non si sospende e non va in ibernazione (nemmeno chiudendo il coperchio o premendo il tasto di sospensione), lo schermo non si spegne, le porte USB del disco dei film e il Wi-Fi non vanno in risparmio energetico. Vale anche con il desktop di Ubuntu.
+
 **Cambi PC?** Se colleghi il disco di film e musica di un mediabox di prima, l'installer trova la sua configurazione e la riprende da solo, senza procedura guidata: vedi [Cambiare PC](#cambiare-pc).
 
 Puoi rilanciare `./install.sh` quando vuoi: non cancella nulla e sistema quello che manca. Se è già configurato, la procedura nel browser non si riapre. mediabox viene installato in `/opt/mediabox`.
@@ -712,9 +714,14 @@ Su Linux **Tailscale** (una rete privata gratuita) si installa e si aggiorna da 
 2. installa l'app **Tailscale** sul telefono, accedi con lo stesso account e tocca **Connect**;
 3. apri l'indirizzo `http://100.x.x.x` che la pagina mostra. Nell'app Jellyfin usa `http://100.x.x.x/jellyfin`.
 
-Su login.tailscale.com, in *Machines*, scegli "Disable key expiry" per mediabox: così l'accesso non scade.
+**`http://mediabox.local` anche fuori casa.** mediabox fa già la sua parte da solo: appena Tailscale si collega, sul PC parte un piccolo DNS che risponde a `mediabox.local` con l'indirizzo Tailscale (100.x.x.x), e si aggiorna se l'indirizzo cambia. Resta da dirlo a Tailscale, una volta sola, e lo fa la pagina:
 
-**`http://mediabox.local` anche fuori casa.** mediabox fa già la sua parte da solo: appena Tailscale si collega, sul PC parte un piccolo DNS che risponde a `mediabox.local` con l'indirizzo Tailscale (100.x.x.x), e si aggiorna se l'indirizzo cambia. Resta da dirlo a Tailscale, una volta sola: su login.tailscale.com → **DNS** → *Nameservers* → **Add nameserver** → *Custom*, scrivi l'indirizzo 100.x.x.x di mediabox, attiva **Restrict to domain** e scrivi `mediabox.local`. Da quel momento sul telefono collegato a Tailscale `http://mediabox.local` funziona ovunque, anche nell'app Jellyfin (`http://mediabox.local/jellyfin`).
+1. su login.tailscale.com → **Settings → Keys** premi **Generate access token** e copia la chiave (`tskey-api-…`);
+2. incollala in *Impostazioni → Fuori casa* e premi **Sistema mediabox.local**.
+
+mediabox aggiunge a Tailscale la regola per `mediabox.local` ("Split DNS") e toglie la scadenza dell'accesso del PC (se no dopo 180 giorni sparisce da fuori casa). La chiave non viene salvata: dopo puoi cancellarla. Da quel momento sul telefono collegato a Tailscale `http://mediabox.local` funziona ovunque, anche nell'app Jellyfin (`http://mediabox.local/jellyfin`).
+
+Senza chiave si fa a mano: login.tailscale.com → **DNS** → *Nameservers* → **Add nameserver** → *Custom*, scrivi l'indirizzo 100.x.x.x di mediabox, attiva **Restrict to domain** e scrivi `mediabox.local`; poi in *Machines* scegli "Disable key expiry" per mediabox.
 
 Dal terminale fa lo stesso `mediabox remote`, che mostra il link per accedere. Su Windows `mediabox remote` installa Tailscale; poi si accede dall'icona di Tailscale vicino all'orologio.
 

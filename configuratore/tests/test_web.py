@@ -327,7 +327,65 @@ def test_stato_tailscale(tmp_path):
                                             "KeyExpiry": "2027-05-20T10:00:00Z"},
         "User": {"1": {"LoginName": "io@example.com"}}}))
     assert collegato == {"stato": "collegato", "ip": "100.101.1.2", "indirizzo": "http://100.101.1.2",
-                         "nome": "mediabox.tail1.ts.net", "account": "io@example.com", "scade": "2027-05-20"}
+                         "nome": "mediabox.tail1.ts.net", "account": "io@example.com", "scade": "2027-05-20",
+                         "id": "", "nome_locale": "mediabox.local", "indirizzo_locale": "http://mediabox.local",
+                         "dns": False}
+
+
+STATO_COLLEGATO = {"BackendState": "Running", "Self": {"ID": "nAbc123CNTRL", "TailscaleIPs": ["100.101.1.2"],
+                                                        "KeyExpiry": "2027-05-20T10:00:00Z"}}
+
+
+def _tailscale_locale(tmp_path):
+    import httpx
+
+    socket = tmp_path / "tailscaled.sock"
+    socket.write_text("")
+    return socket, httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=STATO_COLLEGATO)))
+
+
+def test_configura_tailscale_sistema_mediabox_local_e_la_scadenza(cartella, tmp_path):
+    import httpx
+
+    socket, locale = _tailscale_locale(tmp_path)
+    chiamate = []
+
+    def api_tailscale(r):
+        chiamate.append((r.method, str(r.url), r.headers["Authorization"], json.loads(r.content)))
+        return httpx.Response(200, json={})
+
+    esito = p.configura_tailscale(cartella, " tskey-api-abc ", socket, locale,
+                                  httpx.Client(transport=httpx.MockTransport(api_tailscale)))
+    assert esito["ok"]
+    assert chiamate == [
+        ("PATCH", "https://api.tailscale.com/api/v2/tailnet/-/dns/split-dns", "Bearer tskey-api-abc",
+         {"mediabox.local": ["100.101.1.2"]}),
+        ("POST", "https://api.tailscale.com/api/v2/device/nAbc123CNTRL/key", "Bearer tskey-api-abc",
+         {"keyExpiryDisabled": True}),
+    ]
+    # la chiave non si salva; si ricorda solo che per questo indirizzo è fatto
+    env = (cartella / ".env").read_text()
+    assert "tskey" not in env
+    assert "TAILSCALE_DNS=100.101.1.2" in env
+    assert p.stato_tailscale(p.valori(cartella), socket, locale)["dns"] is True
+
+
+def test_configura_tailscale_chiave_sbagliata(cartella, tmp_path):
+    import httpx
+
+    socket, locale = _tailscale_locale(tmp_path)
+    with pytest.raises(p.DatiNonValidi, match="tskey-api-"):
+        p.configura_tailscale(cartella, "abc", socket, locale)
+    rifiuta = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401, json={})))
+    with pytest.raises(p.DatiNonValidi, match="rifiuta la chiave"):
+        p.configura_tailscale(cartella, "tskey-api-x", socket, locale, rifiuta)
+    assert "TAILSCALE_DNS" not in (cartella / ".env").read_text()
+
+
+def test_api_tailscale_dns_solo_con_accesso(cartella):
+    client = TestClient(crea_app(cartella))
+    r = client.post("/impostazioni/api/tailscale/dns", json={"chiave": "tskey-api-x"})
+    assert r.status_code == 401
 
 
 def test_rileggi_dischi_chiavetta_attaccata_dopo(cartella):

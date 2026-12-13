@@ -522,13 +522,20 @@ async function avviaFuoriCasa() {
   const testo = $("fc-testo");
   let d;
   try { d = await api("/api/tailscale"); } catch (e) { $("blocco-fuori-casa").hidden = true; return; }
-  $("fc-link").hidden = $("fc-apri").hidden = $("fc-passi").hidden = true;
+  $("fc-link").hidden = $("fc-apri").hidden = $("fc-passi").hidden = $("fc-dns").hidden = true;
   $("fc-stato").textContent = "";
   if (d.stato === "collegato") {
     testo.textContent = `Attivo${d.account ? " con l'account " + d.account : ""}. Da fuori casa mediabox è qui: ${d.indirizzo}`;
     $("fc-apri").href = d.indirizzo;
     $("fc-apri").hidden = $("fc-passi").hidden = false;
-    if (d.scade) {
+    if (d.dns) {
+      testo.textContent += ` (e anche ${d.indirizzo_locale}, come a casa)`;
+    } else {
+      $("fc-nome-locale").textContent = d.nome_locale;
+      $("fc-ip-dns").textContent = d.ip;
+      $("fc-dns").hidden = false;
+    }
+    if (d.scade && !d.dns) {
       messaggio("fc-stato", `L'accesso scade il ${d.scade.split("-").reverse().join("/")}: su login.tailscale.com, ` +
         `in Machines, scegli "Disable key expiry" per mediabox, così non scade più.`, "ok");
     }
@@ -550,6 +557,25 @@ async function avviaFuoriCasa() {
     return;
   }
   setTimeout(avviaFuoriCasa, 4000);  // finché non hai fatto l'accesso, la pagina si aggiorna da sola
+}
+
+if ($("fc-configura")) {
+  $("fc-configura").addEventListener("click", async () => {
+    const bottone = $("fc-configura");
+    bottone.disabled = true;
+    messaggio("fc-dns-stato", "Sistemo Tailscale…", "ok");
+    try {
+      const r = await api("/api/tailscale/dns", { chiave: $("fc-chiave").value });
+      $("fc-chiave").value = "";
+      messaggio("fc-dns-stato", r.messaggio, "ok");
+      setTimeout(avviaFuoriCasa, 6000);
+    } catch (e) {
+      if (e.stato === 401) { location.reload(); return; }
+      messaggio("fc-dns-stato", e.message);
+    } finally {
+      bottone.disabled = false;
+    }
+  });
 }
 
 $("modulo-accesso").addEventListener("submit", async (ev) => {

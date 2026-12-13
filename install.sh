@@ -201,7 +201,7 @@ else
   sudo systemctl restart mediabox-avahi.service
   ok "mediabox.local annunciato nella rete di casa"
 fi
-chmod +x "$MEDIABOX_DIR/mediabox" "$MEDIABOX_DIR/install.sh" "$MEDIABOX_DIR/lib/avahi-alias.sh" "$MEDIABOX_DIR/lib/tailscale-dns.sh"
+chmod +x "$MEDIABOX_DIR/mediabox" "$MEDIABOX_DIR/install.sh" "$MEDIABOX_DIR/lib/avahi-alias.sh" "$MEDIABOX_DIR/lib/tailscale-dns.sh" "$MEDIABOX_DIR/lib/sempre-acceso.sh"
 # fuori casa (Tailscale): mediabox.local risponde con l'indirizzo 100.x del PC, appena Tailscale si collega
 installa_dns_tailscale
 ok "mediabox.local pronto anche per fuori casa (con Tailscale)"

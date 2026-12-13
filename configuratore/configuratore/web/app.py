@@ -213,6 +213,19 @@ def crea_app(cartella: Path = CARTELLA_MEDIABOX) -> FastAPI:
 
         return await run_in_threadpool(p.stato_tailscale, p.valori(cartella))
 
+    @app.post(f"{BASE}/api/tailscale/dns")
+    async def api_tailscale_dns(request: Request):
+        """mediabox.local anche fuori casa: lo sistema su Tailscale con una chiave API (non salvata)."""
+        if not connesso(request):
+            return non_connesso()
+        from starlette.concurrency import run_in_threadpool
+
+        dati = await request.json()
+        try:
+            return await run_in_threadpool(p.configura_tailscale, cartella, str(dati.get("chiave", "")))
+        except p.DatiNonValidi as exc:
+            return errore(exc)
+
     # --- aggiornamenti ---------------------------------------------------------------------------
 
     @app.get(f"{BASE}/api/aggiornamento")
