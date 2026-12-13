@@ -643,9 +643,62 @@ def stato_tailscale(v: dict[str, str], socket: Path = SOCKET_TAILSCALE, client=N
         porta = v.get("HTTP_PORT", "80")
         indirizzo = f"http://{ip}" + ("" if porta in ("", "80") else f":{porta}")
         scadenza = io.get("KeyExpiry") or ""
+        nome_locale = v.get("NOME_HOST") or "mediabox.local"
         return {"stato": "collegato", "ip": ip, "indirizzo": indirizzo, "nome": (io.get("DNSName") or "").rstrip("."),
                 "account": next((u.get("LoginName", "") for u in (dati.get("User") or {}).values()), ""),
-                "scade": scadenza[:10] if scadenza and not scadenza.startswith("0001") else ""}
+                "scade": scadenza[:10] if scadenza and not scadenza.startswith("0001") else "",
+                "id": io.get("ID", ""), "nome_locale": nome_locale,
+                "indirizzo_locale": f"http://{nome_locale}" + ("" if porta in ("", "80") else f":{porta}"),
+                # mediabox.local fuori casa già sistemato su Tailscale per questo indirizzo
+                "dns": v.get("TAILSCALE_DNS") == ip}
     if dati.get("AuthURL"):
         return {"stato": "da_collegare", "link": dati["AuthURL"]}
     return {"stato": "avvio"}
+
+
+API_TAILSCALE = "https://api.tailscale.com/api/v2"
+
+
+def configura_tailscale(cartella: Path, chiave: str, socket: Path = SOCKET_TAILSCALE,
+                        client_locale=None, client_api=None) -> dict:
+    """Con una chiave API di Tailscale (una volta sola, non la teniamo), sistema da solo l'account:
+
+    - "Split DNS": i telefoni con Tailscale chiedono mediabox.local a questo PC (il DNS di
+      mediabox-tailscale-dns.service), così l'indirizzo di casa funziona anche fuori casa;
+    - l'accesso del PC non scade più (se no dopo 180 giorni mediabox sparisce da fuori casa).
+    """
+    import httpx
+
+    chiave = (chiave or "").strip()
+    if not chiave.startswith("tskey-api-"):
+        raise DatiNonValidi("tailscale", "Incolla una chiave API: inizia con tskey-api-.")
+    v = valori(cartella)
+    stato = stato_tailscale(v, socket, client_locale)
+    if stato.get("stato") != "collegato":
+        raise DatiNonValidi("tailscale", "Prima accedi a Tailscale (pulsante qui sopra), poi riprova.")
+    ip, nome = stato["ip"], stato["nome_locale"]
+    client = client_api or httpx.Client(timeout=15)
+    intestazioni = {"Authorization": f"Bearer {chiave}"}
+    try:
+        r = client.patch(f"{API_TAILSCALE}/tailnet/-/dns/split-dns", json={nome: [ip]}, headers=intestazioni)
+    except httpx.HTTPError as exc:
+        raise DatiNonValidi("tailscale", "Non riesco a raggiungere Tailscale: controlla la connessione e riprova.") from exc
+    if r.status_code in (401, 403):
+        raise DatiNonValidi("tailscale", "Tailscale rifiuta la chiave: copiala tutta o creane una nuova.")
+    if r.status_code >= 400:
+        raise DatiNonValidi("tailscale",
+                            f"Tailscale ha risposto con un errore ({r.status_code}): riprova tra poco.")
+    scadenza = "L'accesso di mediabox non scade più."
+    try:
+        k = client.post(f"{API_TAILSCALE}/device/{stato['id']}/key", json={"keyExpiryDisabled": True},
+                        headers=intestazioni) if stato.get("id") else None
+        if k is None or k.status_code >= 400:
+            scadenza = ("Non sono riuscito a togliere la scadenza dell'accesso: su login.tailscale.com, in Machines, "
+                        "scegli \"Disable key expiry\" per mediabox.")
+    except httpx.HTTPError:
+        scadenza = "Togli la scadenza a mano: login.tailscale.com → Machines → mediabox → Disable key expiry."
+    from ..menu import aggiorna_env
+
+    aggiorna_env(cartella / ".env", {"TAILSCALE_DNS": ip})
+    return {"ok": True, "messaggio": f"Fatto: fuori casa {stato['indirizzo_locale']} funziona sui telefoni con "
+                                     f"Tailscale acceso. {scadenza} La chiave non l'ho salvata: puoi cancellarla."}

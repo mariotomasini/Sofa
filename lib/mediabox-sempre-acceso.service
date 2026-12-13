@@ -1,0 +1,11 @@
+[Unit]
+Description=mediabox: schermo e dischi USB sempre accesi
+After=systemd-udev-settle.service systemd-vconsole-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mediabox/lib/sempre-acceso.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
