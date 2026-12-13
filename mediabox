@@ -130,6 +130,34 @@ restore() {
   applica
 }
 
+# Dopo il trasloco il PC vecchio deve sparire dalla rete: se continua ad annunciare
+# mediabox.local, la rete di casa (e Tailscale) mandano lì il browser invece che al PC nuovo.
+# Si fermano anche i controlli automatici: l'aggiornamento della notte riaccendeva mediabox.
+UNITA_DEL_PC=(mediabox-avahi.service mediabox-tailscale-dns.service mediabox-aggiorna.timer
+  mediabox-disco.timer mediabox-impostazioni.path mediabox-dischi.path)
+TRASLOCO_FATTO=".trasloco-fatto"
+
+metti_a_riposo() {
+  local unita
+  [[ -d /run/systemd/system ]] || return 0
+  for unita in "${UNITA_DEL_PC[@]}"; do
+    [[ -f "/etc/systemd/system/$unita" ]] && sudo systemctl disable --now "$unita" >/dev/null 2>&1
+  done
+  touch "$MEDIABOX_DIR/$TRASLOCO_FATTO"
+  ok "Questo PC non si fa più trovare come mediabox.local e non si riaccende da solo"
+}
+
+# "mediabox up" dopo un trasloco: il PC torna a essere mediabox
+risveglia() {
+  local unita
+  [[ -f "$MEDIABOX_DIR/$TRASLOCO_FATTO" && -d /run/systemd/system ]] || return 0
+  for unita in "${UNITA_DEL_PC[@]}"; do
+    [[ -f "/etc/systemd/system/$unita" ]] && sudo systemctl enable --now "$unita" >/dev/null 2>&1
+  done
+  rm -f "$MEDIABOX_DIR/$TRASLOCO_FATTO"
+  ok "Questo PC torna a essere mediabox.local"
+}
+
 # Cambio di PC: copia fresca della configurazione sul disco dei media, controllata, poi mediabox si spegne
 trasloco() {
   local cartella ultimo
@@ -149,6 +177,7 @@ trasloco() {
     compose down >/dev/null 2>&1 || true
     sync
     ok "mediabox spento"
+    metti_a_riposo
   fi
   echo
   echo "  Ora:"
@@ -159,7 +188,8 @@ trasloco() {
   echo "      (su Windows: installa.cmd). L'installer trova la configurazione sul disco e riprende"
   echo "      tutto da solo: password, scelte, utenti, cronologia, indexer. Niente procedura guidata."
   echo
-  echo "  Su questo PC i file restano: per riaccendere mediabox qui, scrivi: mediabox up"
+  echo "  Su questo PC i file restano: per riaccendere mediabox qui (anche il nome mediabox.local),"
+  echo "  scrivi: mediabox up"
 }
 
 remote() {
@@ -249,7 +279,7 @@ shift || true
 case "$comando" in
   aiuto|help|-h|--help) aiuto ;;
   up)
-    controlla_installazione; prepara_docker; richiedi_disco_media
+    controlla_installazione; prepara_docker; richiedi_disco_media; risveglia
     compose up -d --remove-orphans && ok "Servizi accesi" ;;
   down)
     controlla_installazione; prepara_docker
