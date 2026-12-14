@@ -236,6 +236,10 @@ class Impostazioni:
         return _si(self.get("WITH_ADGUARD", "no")) and not self.windows
 
     @property
+    def ai(self) -> bool:
+        return _si(self.get("WITH_AI", "no"))
+
+    @property
     def n8n(self) -> bool:
         return _si(self.get("WITH_N8N", "no"))
 

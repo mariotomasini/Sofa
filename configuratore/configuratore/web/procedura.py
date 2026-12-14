@@ -38,6 +38,7 @@ ESITO = "generato/esito.json"
 
 # Come raggruppare le voci nella pagina
 GRUPPI = {
+    "WITH_AI": "pc",
     "WITH_SONARR": "guardi", "WITH_ANIME": "guardi", "WITH_LIDARR": "guardi", "WITH_SOULSEEK": "guardi",
     "WITH_SONOS": "guardi",
     "WITH_NAVIDROME": "guardi",
@@ -49,6 +50,8 @@ GRUPPI = {
     "WITH_SPEEDTEST": "casa",
 }
 TITOLI_VOCI = {
+    "WITH_AI": ("Chat locale con Letta e Qwen", "Aggiunge le risposte AI all’assistente del Pannello. "
+                "Scarica diversi GB e può occupare circa 4 GB di RAM. Su 8 GB spegni i moduli pesanti inutilizzati."),
     "WITH_SONARR": ("Serie TV", "Sonarr le scarica e le ordina per stagioni."),
     "WITH_ANIME": ("Anime", "Libreria separata in Jellyfin, con la numerazione degli episodi degli anime."),
     "WITH_LIDARR": ("Musica da scaricare",

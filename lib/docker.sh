@@ -77,6 +77,22 @@ riavvia_segnati() {
 RICHIESTE="richieste"
 rispondi_richieste_riavvio() {
   local cartella="$MEDIABOX_DIR/$RICHIESTE" fatti f servizio servizi esito
+  # Diagnosi del PC per il Pannello. Solo comandi fissi, nessun testo della chat nella shell.
+  if [[ -d "$cartella" && -f "$cartella/diagnosi-pc" ]]; then
+    local temporaneo
+    rm -f "$cartella/diagnosi-pc"
+    temporaneo="$(mktemp "$cartella/.diagnosi.XXXXXXXX")" || return 1
+    {
+      date -Is
+      uname -sr
+      uptime
+      free -h
+      df -h /
+      compose ps --format '{{.Service}} {{.State}}'
+    } > "$temporaneo" 2>/dev/null || true
+    chmod 644 "$temporaneo"
+    mv -fT "$temporaneo" "$cartella/diagnosi-pc.log"
+  fi
   fatti="$cartella/riavvii.log"
   compgen -G "$cartella/riavvia-*" >/dev/null || return 0
   servizi="$(compose config --services 2>/dev/null)" || return 0

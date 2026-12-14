@@ -56,6 +56,7 @@ SERVIZI: dict[str, tuple[str, ...]] = {
     "WITH_ADGUARD": ("adguard",),
     "ADGUARD_PORT": (),
     "ADGUARD_PASSWORD": (),
+    "WITH_AI": (),
     "WITH_N8N": ("n8n",),
     "N8N_PORT": (),
     "WITH_HOMEASSISTANT": ("homeassistant",),

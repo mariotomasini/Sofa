@@ -473,3 +473,16 @@ def test_cerca_dischi_risponde_subito_se_la_pagina_vede_il_pc(cartella, monkeypa
     r = TestClient(crea_app(cartella)).post("/impostazioni/api/dischi", json={})
     assert r.json()["riletti"] and "/media/io/Chiavetta/mediabox" in [x["percorso"] for x in r.json()["dischi"]]
     assert not (cartella / p.RICHIESTA_DISCHI).exists()  # niente da chiedere al PC
+
+
+def test_assistente_puo_cambiare_solo_i_moduli_previsti(cartella, monkeypatch):
+    p.salva_installazione(cartella, dati_validi())
+    monkeypatch.setenv("SOFA_INTERNO", "interno")
+    client = TestClient(crea_app(cartella))
+    assert client.post("/modulo/letta/si").status_code == 401
+    client.headers.update({"X-Sofa-Interno": "interno"})
+    assert client.post("/modulo/tailscale/no").is_error
+    assert client.post("/modulo/letta/si").json()["modificato"]
+    assert leggi_env(cartella / ".env")["WITH_AI"] == "si"
+    assert (cartella / p.FLAG_APPLICA).exists()
+    assert client.post("/modulo/n8n/si").status_code == 409

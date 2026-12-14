@@ -364,3 +364,20 @@ def test_aggiornamento_aggiunge_le_voci_nuove(tmp_path):
     env = leggi_env(tmp_path / ".env")
     assert env["WITH_ADGUARD"] == "no" and env["ADGUARD_PORT"] == "4000" and env["WITH_SONARR"] == "si"
     assert "IMG_Y" not in env  # le immagini le gestisce già aggiorna_versioni_immagini
+
+
+def test_chat_opzionale(cartella):
+    compose, _, pannello = _genera(cartella)
+    assert "letta" not in compose["services"] and "ollama" not in compose["services"]
+    assert "/assistente/" in pannello
+    compose, _, _ = _genera(cartella, "WITH_AI=si\nWITH_N8N=si\n")
+    servizi = compose["services"]
+    assert "N8N_TOKEN" not in servizi["cerca"]["environment"]
+    assert "assistente_chiavi:/chiavi" in servizi["assistente"]["volumes"]
+    assert servizi["assistente"]["environment"]["WITH_AI"] == "si"
+    assert compose["networks"]["assistente"]["internal"]
+    for nome in ("letta", "ollama"):
+        assert not servizi[nome].get("ports")
+        assert "/chiavi" not in str(servizi[nome])
+    assert "letta_dati:/volumi/letta_dati" in servizi["configuratore"]["volumes"]
+    assert not any("ollama" in v for v in servizi["configuratore"]["volumes"])

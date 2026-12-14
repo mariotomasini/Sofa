@@ -37,7 +37,7 @@ CARTELLE_DATI = [
 ]
 
 # i volumi dei programmi che girano come PUID:PGID: Docker li crea di root, e senza permessi non partono
-VOLUMI_UTENTE = ["jellyfin_config", "cerca_dati", "navidrome_dati", "slskd_dati", "n8n_dati"]
+VOLUMI_UTENTE = ["jellyfin_config", "cerca_dati", "assistente_dati", "navidrome_dati", "slskd_dati", "n8n_dati"]
 
 
 def _chown(percorso: Path, uid: int, gid: int, ricorsivo: bool = False) -> None:
@@ -72,6 +72,12 @@ def crea_cartelle(imp: Impostazioni, radice_dati: Path = Path("/data")) -> None:
 
 def sistema_volumi(imp: Impostazioni, radice_volumi: Path = Path("/volumi")) -> None:
     uid, gid = int(imp.get("PUID", "1000")), int(imp.get("PGID", "1000"))
+    # Letta gira come utente node anche dopo un trasloco su un PC con un PUID diverso.
+    letta = radice_volumi / "letta_dati" / "sofa"
+    if imp.ai and (radice_volumi / "letta_dati").is_dir():
+        letta.mkdir(exist_ok=True)
+        if letta.stat().st_uid != 1000 or letta.stat().st_gid != 1000:
+            _chown(letta, 1000, 1000, ricorsivo=True)
     for nome in VOLUMI_UTENTE:
         percorso = radice_volumi / nome
         if percorso.exists() and (percorso.stat().st_uid != uid or percorso.stat().st_gid != gid):
@@ -212,6 +218,10 @@ def segna_da_riavviare(cartella_mediabox: Path, servizio: str) -> None:
 def prepara(imp: Impostazioni, cartella_mediabox: Path) -> None:
     crea_cartelle(imp)
     sistema_volumi(imp)
+    chiavi = Path("/chiavi-assistente")
+    if chiavi.is_dir():
+        _chown(chiavi, int(imp.get("PUID", "1000")), int(imp.get("PGID", "1000")), ricorsivo=True)
+        chiavi.chmod(0o700)
     prepara_qbittorrent(imp)
     if prepara_jellyfin(imp):
         segna_da_riavviare(cartella_mediabox, "jellyfin")

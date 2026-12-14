@@ -180,6 +180,19 @@
 	redir {{ perc }}/ http://{host}:{{ porta_m }}/ 302
 {%- endfor %}
 
+	redir /assistente /assistente/
+	handle_path /assistente/* {
+		import pannello
+		header Cache-Control "no-store"
+		header X-Frame-Options "DENY"
+		header Referrer-Policy "no-referrer"
+		reverse_proxy assistente:8000 {
+			header_up -Authorization
+			header_up -Cookie
+			header_up X-Sofa-Interno {{ chiave_assistente }}
+		}
+	}
+
 	# caratteri e logo di Cerca, per lo stile del Pannello
 	handle_path /cerca/static/* {
 		rewrite * /static{path}

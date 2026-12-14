@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import secrets
 from pathlib import Path
 
 import httpx
@@ -98,6 +99,20 @@ def crea_app(cartella: Path = CARTELLA_MEDIABOX) -> FastAPI:
             stato["scelte"] = p.scelte_attuali(v)
             stato["dischi"] = p.dischi(cartella, v)
         return stato
+
+    # Percorso solo interno alla rete Docker, fuori da /impostazioni.
+    @app.post("/modulo/{modulo}/{scelta}")
+    async def modulo_assistente(modulo: str, scelta: str, request: Request):
+        chiave = os.environ.get("SOFA_INTERNO", "")
+        if not chiave or not secrets.compare_digest(request.headers.get("X-Sofa-Interno", "").encode(), chiave.encode()):
+            return non_connesso()
+        moduli = {"letta": "WITH_AI", "n8n": "WITH_N8N", "speedtest": "WITH_SPEEDTEST"}
+        if modulo not in moduli or scelta not in ("si", "no") or not p.configurato(cartella):
+            return JSONResponse({"errore": "Modulo non disponibile."}, status_code=400)
+        if (cartella / p.FLAG_APPLICA).exists() or (cartella / p.DISCO_SCOLLEGATO).exists():
+            return JSONResponse({"errore": "Verifica le impostazioni del PC."}, status_code=409)
+        esito = p.salva_impostazioni(cartella, {"voci": {moduli[modulo]: scelta == "si"}})
+        return {"modificato": bool(esito)}
 
     @app.get("/", include_in_schema=False)
     async def radice():

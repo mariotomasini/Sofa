@@ -36,6 +36,7 @@ Con mediabox puoi:
 10. [Aggiornamenti](#aggiornamenti)
 11. [TV in diretta](#tv-in-diretta)
 12. [Usare mediabox fuori casa](#usare-mediabox-fuori-casa)
+   - [Assistente del Pannello](#assistente-del-pannello)
 13. [Casa: mediabox come server di casa](#casa-mediabox-come-server-di-casa)
 14. [Il comando mediabox](#il-comando-mediabox)
 15. [Backup](#backup)
@@ -735,6 +736,40 @@ Dal terminale fa lo stesso `mediabox remote`, che mostra il link per accedere. S
 Non serve aprire nessuna porta sul router. mediabox risponde solo alla rete di casa e a Tailscale: rifiuta qualsiasi altro accesso.
 
 ---
+
+## Assistente del Pannello
+
+Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefinito è
+`http://mediabox.local:8081/assistente/`. Se il nome non risponde usa l’IP Tailscale del PC al posto di
+`mediabox.local`. Accedi con le credenziali del Pannello. La chat è condivisa da chi ha questo accesso.
+
+- **Chat.** Premi **Attiva Letta** e conferma per installare Ollama, Qwen3 4B Instruct e Letta Code locale.
+  L’installazione richiede Internet, diversi GB di spazio e qualche minuto. Controlla l’avanzamento in
+  **Impostazioni** e ricarica la pagina. Il primo avvio può essere lento. Su 8 GB controlla prima la RAM
+  disponibile e spegni eventuali moduli pesanti. Se l’AI non parte puoi disattivarla anche da
+  **Impostazioni → Manutenzione**. I comandi e gli appunti funzionano anche senza AI.
+- **Memoria.** Scrivi «Ricorda che preferisco i thriller» e poi «Cosa ricordi?». Gli appunti espliciti
+  (1.500 caratteri complessivi) sono forniti a Qwen insieme a una parte recente della conversazione di Letta.
+  Il Pannello mostra gli ultimi 20 scambi. Lo storico locale di Letta, le richieste di coding locale e
+  gli appunti possono rimanere nei volumi e nei backup. Evita segreti nei messaggi e nei file.
+- **PC e n8n.** Su Linux la diagnosi raccoglie kernel, uptime, RAM, spazio e stato dei container con il
+  controllo di ogni minuto. Premi **Esito terminale** per leggere il risultato. Sono ammessi solo comandi
+  predefiniti. Riavvii e modifiche ai moduli Letta, n8n e Speedtest richiedono conferma. Per n8n crea subito
+  l’utente proprietario, poi aggiungi in **Chiavi** la chiave generata in **Settings → n8n API**.
+  Puoi elencare i flussi e creare bozze per controllare Jellyfin o Cerca ogni 5, 10, 15 o 30 minuti.
+  Provale e pubblicale da n8n. Il risultato del controllo compare nelle esecuzioni.
+- **Chiavi.** Puoi aggiungere OpenAI, DeepSeek, OpenRouter, Groq o Gemini e cambiare il modello suggerito.
+  OpenRouter offre anche `openrouter/free`. Verifica sempre disponibilità, quote e prezzi. Se scegli un
+  provider esterno, dopo conferma riceve il singolo messaggio oppure il file con percorso e richiesta di
+  coding. Le richieste esterne sono indipendenti dalla memoria di Letta. Le chiavi sono in file locali
+  con accesso limitato, leggibili dall’amministratore del sistema. Il volume `assistente_chiavi` è escluso
+  dai backup. Reinseriscile se cambi PC. Su HTTP usa Tailscale o una rete fidata.
+- **Coding.** Collega un token GitHub limitato ai repository necessari, con permessi di lettura e scrittura
+  su Contents e Pull requests. Specifica `proprietario/repository` e un file esistente sul ramo predefinito
+  (massimo 30 kB, fino a 3.600 caratteri per Qwen). Modificalo a mano o chiedi una proposta. Verifica
+  il confronto completo, specialmente eventuali tagli del modello. Approvando crei un ramo e una pull
+  request in bozza. Potrebbero partire le automazioni del repository. Controlla i test e fai il merge su
+  GitHub. Il servizio non esegue il codice sul PC.
 
 ## Casa: mediabox come server di casa
 

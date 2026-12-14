@@ -6,6 +6,7 @@ qualsiasi momento: i dati veri stanno nei volumi Docker e in MEDIA_DIR.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 from pathlib import Path
@@ -195,6 +196,7 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         # Casa
         adguard=imp.adguard,
         adguard_porta=imp.porta("ADGUARD_PORT", "3053"),
+        ai=imp.ai,
         n8n=imp.n8n,
         n8n_porta=imp.porta("N8N_PORT", "5678"),
         homeassistant=imp.homeassistant,
@@ -214,6 +216,7 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         # ":8080" se il sito non è sulla porta 80: serve ai link che dal Pannello tornano a Cerca
         porta_principale=porta_nell_indirizzo(imp.get("HTTP_PORT", "80")),
     )
+    valori["chiave_assistente"] = hashlib.sha256(("sofa:" + valori["hash_password"]).encode()).hexdigest()
     return valori
 
 

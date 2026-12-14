@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assistente · Sofa</title>
+  <link rel="icon" href="static/logo.svg">
+  <link rel="stylesheet" href="static/assistente.css">
+  <script defer src="static/assistente.js"></script>
+</head>
+<body>
+<main class="chat-sofa">
+  <header>
+    <a href="/" class="marca"><img src="static/logo.svg" width="32" height="32" alt=""> Pannello</a>
+    <a href="/impostazioni/" target="_blank" rel="noopener">Impostazioni</a>
+  </header>
+  <div class="testa"><h1>Assistente</h1><p id="motore" role="status">Connessione al PC…</p></div>
+  <nav aria-label="Sezioni">
+    <button data-sezione="chat" aria-pressed="true">Chat</button>
+    <button data-sezione="pc">PC e n8n</button>
+    <button data-sezione="codice">Coding</button>
+    <button data-sezione="chiavi">Chiavi</button>
+  </nav>
+  <label class="motore" id="modelli">Modello
+    <select id="provider"><option value="locale">Locale · Letta e Qwen</option></select>
+  </label>
+  <section id="chat">
+    <div id="dialogo" role="log" aria-label="Conversazione" tabindex="0">
+      <article><strong>Sofa</strong>Come posso aiutarti? Per salvare un appunto sul PC scrivi «Ricorda che …». Per le automazioni e i comandi apri PC e n8n.</article>
+    </div>
+    <div id="scelte"><button data-testo="Stato del PC">Stato del PC</button><button data-testo="Cosa ricordi?">Appunti</button><button data-testo="Attiva Letta" id="attiva">Attiva Letta</button></div>
+    <form id="scrivi">
+      <input id="domanda" aria-label="Messaggio" placeholder="Scrivi un messaggio…" autocomplete="off" maxlength="1200" required>
+      <button type="submit">Invia</button>
+    </form>
+    <small>Conversazioni e appunti sono salvati sul PC e nei backup. Evita password e chiavi API. Le risposte AI possono contenere errori.</small>
+  </section>
+  <section id="pc" hidden>
+    <h2>Diagnosi e terminale</h2>
+    <p>Il PC esegue un gruppo fisso di comandi Linux entro un minuto. Include uptime, memoria, spazio, kernel e stato dei container.</p>
+    <div><button data-testo="Terminale">Esegui diagnosi</button> <button data-testo="Esito terminale">Esito terminale</button> <button data-testo="Controlla i servizi">Controlla servizi</button></div>
+    <h2>Moduli</h2>
+    <div><select id="modulo" aria-label="Modulo"><option>Letta</option><option>n8n</option><option>Speedtest</option></select>
+      <button data-azione="Attiva">Attiva</button> <button data-azione="Disattiva">Disattiva</button></div>
+    <div><select id="servizio" aria-label="Servizio"></select> <button data-azione="Riavvia">Riavvia</button></div>
+    <h2>Automazioni <a id="link-n8n" href="/n8n" target="_blank" rel="noopener">Apri n8n</a></h2>
+    <p>Al primo accesso crea il proprietario di n8n. Genera la chiave in Settings → n8n API e aggiungila in Chiavi. Le bozze restano inattive fino alla pubblicazione in n8n.</p>
+    <div><button data-testo="Flussi n8n">Elenca flussi</button>
+      <button data-testo="Crea in n8n un controllo Jellyfin ogni 15 minuti">Controllo Jellyfin</button>
+      <button data-testo="Crea in n8n un controllo Cerca ogni 30 minuti">Controllo Cerca</button></div>
+  </section>
+  <section id="chiavi" hidden>
+    <h2>Collegamenti</h2>
+    <p>Le chiavi restano nel volume locale dedicato, escluse dai backup. Chi amministra il server può leggerle. Per GitHub usa un token limitato al repository, con lettura e scrittura di Contents e Pull requests.</p>
+    <label>Servizio<select id="fornitore"></select></label>
+    <label id="campo-modello">Modello<input id="modello" maxlength="128" autocomplete="off"></label>
+    <label>Chiave API o token<input type="password" id="chiave" autocomplete="off" maxlength="2048"></label>
+    <div><button id="salva" class="primario">Salva</button> <button id="rimuovi">Rimuovi</button></div>
+    <small>OpenRouter offre il router openrouter/free. I modelli disponibili, le tariffe e le quote dipendono dal provider. Rimuovere la chiave qui non la revoca sul servizio.</small>
+  </section>
+  <section id="codice" hidden>
+    <h2>Modifica un file GitHub</h2>
+    <p>Un file esistente per volta. Controlla che il sorgente non contenga segreti prima di inviarlo a un modello. Il codice resta in anteprima fino alla conferma.</p>
+    <label>Repository<input id="repo" placeholder="proprietario/repository" maxlength="160"></label>
+    <label>Percorso del file<input id="percorso" placeholder="src/app.py" maxlength="240"></label>
+    <div><button id="leggi">Leggi da GitHub</button></div>
+    <div id="editor" hidden>
+      <label>Modifica richiesta<input id="richiesta" maxlength="1000" placeholder="Descrivi la modifica…"></label>
+      <button id="suggerisci">Proponi modifica con AI</button>
+      <label>File modificabile<textarea id="contenuto" rows="12" maxlength="30000" spellcheck="false"></textarea></label>
+      <button id="confronta">Confronta con GitHub</button>
+      <div id="revisione" hidden>
+        <pre id="diff"></pre>
+        <button id="pubblica" class="primario">Approva e crea PR in bozza</button>
+      </div>
+    </div>
+  </section>
+  <div id="esito" role="status"></div>
+</main>
+</body>
+</html>

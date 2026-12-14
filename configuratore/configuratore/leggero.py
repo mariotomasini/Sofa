@@ -32,6 +32,7 @@ MEMORIA_MB = {
     "WITH_VPN": 40,
     # Casa
     "WITH_HOMEASSISTANT": 600,
+    "WITH_AI": 4200,
     "WITH_N8N": 400,
     "WITH_EVCC": 80,
     "WITH_ADGUARD": 80,
@@ -47,6 +48,7 @@ DA_SPEGNERE = {
     "WITH_TGARR": "Telegram come fonte (tgarr)",
     "WITH_IMMICH": "Foto dei telefoni (Immich)",
     "WITH_HOMEASSISTANT": "Domotica (Home Assistant)",
+    "WITH_AI": "Chat locale",
     "WITH_N8N": "Automazioni (n8n)",
 }
 

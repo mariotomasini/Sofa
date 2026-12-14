@@ -80,6 +80,11 @@ verifica "l'esito finisce nel registro" 'grep -q "	slskd	ok$" "$richieste/riavvi
 rispondi_richieste_riavvio >/dev/null
 verifica "senza richieste non si tocca niente" '[[ ! -s "$registro" ]]'
 
+touch "$richieste/diagnosi-pc"
+rispondi_richieste_riavvio
+verifica "diagnosi del PC dal Pannello" '[[ -s "$richieste/diagnosi-pc.log" && ! -f "$richieste/diagnosi-pc" ]]'
+verifica "la diagnosi legge lo stato senza riavviare" 'grep -q "compose ps" "$registro" && ! grep -q restart "$registro"'
+
 # evcc: l'adattatore USB-RS485 collegato o staccato
 configuratore_genera() { echo "genera" >> "$registro"; }
 export SERIALI_DIR="$prova/seriali"

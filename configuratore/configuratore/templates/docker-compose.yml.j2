@@ -18,6 +18,11 @@ type: bind
 name: mediabox
 
 networks:
+{%- if ai %}
+  assistente:
+    internal: true
+  modelli:
+{%- endif %}
   default:
     name: mediabox
     ipam:
@@ -32,6 +37,12 @@ volumes:
   qbittorrent_config:
   radarr_config:
   prowlarr_config:
+  assistente_chiavi:
+  assistente_dati:
+  letta_dati:
+{%- if ai %}
+  ollama_modelli:
+{%- endif %}
   cerca_dati:
 {%- if sonarr %}
   sonarr_config:
@@ -831,6 +842,62 @@ services:
       start_period: 180s
 {%- endif %}
 
+{%- if ai %}
+  # Solo Ollama può uscire per scaricare il modello. Nessuna porta pubblicata.
+  ollama:
+    image: "{{ IMG_OLLAMA }}"
+    restart: unless-stopped
+    networks: [assistente, modelli]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_CONTEXT_LENGTH: "8192"
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+      OLLAMA_KEEP_ALIVE: "2m"
+    volumes:
+      - ollama_modelli:/root/.ollama
+    cpu_shares: *sottofondo
+    cpus: 3
+    mem_limit: 3700m
+
+  letta:
+    image: mediabox/letta:0.34.98-1
+    build:
+      context: ../cerca/letta
+    restart: unless-stopped
+    init: true
+    networks: [assistente]
+    volumes:
+      - letta_dati:/memoria
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpu_shares: *sottofondo
+    mem_limit: 850m
+{%- endif %}
+  # Processo indipendente, usa le librerie già installate nell'immagine locale.
+  assistente:
+    image: mediabox/cerca:locale
+    pull_policy: never
+    command: ["uvicorn", "app.pannello_ai:app", "--host", "0.0.0.0", "--port", "8000"]
+    user: "{{ PUID }}:{{ PGID }}"
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+{%- if ai %}
+    networks: [default, assistente]
+{%- endif %}
+    environment:
+      SOFA_INTERNO: "{{ chiave_assistente }}"
+      WITH_AI: "{{ 'si' if ai else 'no' }}"
+      WITH_N8N: "{{ 'si' if n8n else 'no' }}"
+    volumes:
+      - assistente_chiavi:/chiavi
+      - assistente_dati:/dati
+      - ../richieste:/richieste
+    cpu_shares: *sottofondo
+
   # Ricerca unificata dei film (TMDB + Internet Archive + Prowlarr)
   cerca:
     build:
@@ -901,6 +968,7 @@ services:
     user: "{{ PUID }}:{{ PGID }}"
     command: ["web"]
     environment:
+      SOFA_INTERNO: "{{ chiave_assistente }}"
       TZ: "{{ TZ }}"
     volumes:
       - ..:/mediabox
@@ -979,6 +1047,9 @@ services:
       - qbittorrent_config:/volumi/qbittorrent_config
       - radarr_config:/volumi/radarr_config
       - prowlarr_config:/volumi/prowlarr_config
+      - assistente_chiavi:/chiavi-assistente
+      - assistente_dati:/volumi/assistente_dati
+      - letta_dati:/volumi/letta_dati
       - cerca_dati:/volumi/cerca_dati
       - caddy_data:/volumi/caddy_data
 {%- if sonarr %}
