@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime
 from urllib.parse import quote
@@ -28,24 +29,48 @@ async def leggi(client, percorso):
     return r
 
 
-async def stazione(client, nome):
+async def cerca_stazione(client, nome):
+    # Un solo nuovo tentativo per una lettura interrotta o un guasto temporaneo.
+    for tentativo in range(2):
+        try:
+            return await leggi(client, "autocompletaStazione/" + quote(nome))
+        except httpx.HTTPStatusError as exc:
+            stato = exc.response.status_code
+            if stato not in (502, 503, 504) or tentativo:
+                raise ErroreServizio(f"ViaggiaTreno ha risposto HTTP {stato} cercando {nome}. Riprova più tardi.") from None
+        except httpx.RequestError as exc:
+            if tentativo:
+                motivo = "Tempo scaduto" if isinstance(exc, httpx.TimeoutException) else "Connessione non riuscita"
+                raise ErroreServizio(f"{motivo} con ViaggiaTreno cercando {nome}. Controlla la rete del PC.") from None
+        await asyncio.sleep(0.5)
+
+
+async def stazione(client, nome, archivio=None):
     nome = " ".join(nome.upper().split())
     if not re.fullmatch(r"[\wÀ-Ü .’'-]{2,65}", nome) or ".." in nome:
         raise ErroreServizio("Indica il nome della stazione come sul tabellone.")
-    r = await leggi(client, "autocompletaStazione/" + quote(nome))
+    chiave = "stazione_" + nome
+    if archivio is not None:
+        salvata = archivio.cache_leggi(chiave)
+        if salvata:
+            return tuple(salvata)
+    r = await cerca_stazione(client, nome)
     scelte = {}
     for riga in r.text.splitlines():
         etichetta, _, codice = riga.partition("|")
         if re.fullmatch(r"S\d{5}", codice.strip()):
             scelte[etichetta.strip().upper()] = codice.strip()
-    for candidata in (nome, nome + " CENTRALE"):
-        if candidata in scelte:
-            return candidata, scelte[candidata]
-    if len(scelte) == 1:
-        return next(iter(scelte.items()))
-    if scelte:
+    candidata = next((n for n in (nome, nome + " CENTRALE") if n in scelte), None)
+    if not scelte:
+        raise ErroreServizio(f"Stazione {nome} non trovata su ViaggiaTreno. Controlla il nome.")
+    if not candidata and len(scelte) > 1:
         raise ErroreServizio("Quale stazione intendi? Specifica " + " o ".join(list(scelte)[:5]) + ".")
-    raise ErroreServizio(f"Stazione {nome} non trovata su ViaggiaTreno. Controlla il nome.")
+    etichetta = candidata or next(iter(scelte))
+    risultato = (etichetta, scelte[etichetta])
+    if archivio is not None:
+        # Solo nome e codice per le prossime richieste, mai gli orari o i ritardi.
+        archivio.cache_scrivi(chiave, risultato, 7 * 86400)
+    return risultato
 
 
 async def partenze(client, codice, quando):

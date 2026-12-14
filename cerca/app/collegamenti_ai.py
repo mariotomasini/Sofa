@@ -68,13 +68,30 @@ def pubblici():
             for k in (*PROVIDER, "n8n", "GitHub") for d in [credenziali(k)]}
 
 
+class LettaNonDisponibile(ErroreServizio):
+    """Solo le richieste senza memoria possono usare direttamente lo stesso Qwen."""
+
+
 async def genera(client, provider, testo, uid, memoria="", codice=False):
     if provider == "locale":
-        r = await client.post("http://letta:8080/chat", json={"id": uid, "testo": testo, "memoria": memoria,
-                                                             "codice": codice}, timeout=255)
-        if not r.is_success:
-            raise ErroreServizio("Letta non ha risposto. Verifica lo stato del modello e la RAM disponibile.")
-        return r.json()["testo"]
+        try:
+            r = await client.post("http://letta:8080/chat", json={"id": uid, "testo": testo, "memoria": memoria,
+                                                                 "codice": codice}, timeout=255)
+            if r.status_code == 503:
+                raise ErroreServizio("Letta è occupata o sta scaricando Qwen. Attendi che sia disponibile.")
+            if r.status_code == 502:
+                raise LettaNonDisponibile("Letta non ha completato la risposta. Verifica la RAM in Stato del PC.")
+            r.raise_for_status()
+            risposta = r.json()["testo"]
+            if not isinstance(risposta, str) or not risposta.strip():
+                raise ValueError()
+            return risposta
+        except httpx.ReadTimeout:
+            raise ErroreServizio("Letta non ha risposto in tempo. Controlla la RAM in Stato del PC.") from None
+        except httpx.HTTPError:
+            raise LettaNonDisponibile("Connessione con Letta interrotta. Verifica Letta e Ollama in PC e n8n.") from None
+        except (ValueError, KeyError, TypeError):
+            raise LettaNonDisponibile("Risposta di Letta incompleta. Controlla lo stato del modello.") from None
     if provider not in PROVIDER:
         raise ErroreServizio("Provider non previsto.")
     d = credenziali(provider)

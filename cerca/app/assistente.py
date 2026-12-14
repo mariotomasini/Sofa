@@ -178,7 +178,10 @@ async def rispondi(s, utente, dati: Messaggio) -> dict:
     elif not comando:
         raise ErroreServizio("Scrivi un messaggio.")
     elif dati.progetta or richiesta_flusso(comando):
-        regole = await flussi_ai.pianifica(s, dati.provider, testo, indirizzi(s.config))
+        try:
+            regole, modello = await flussi_ai.pianifica(s, dati.provider, testo, indirizzi(s.config))
+        except ErroreServizio as exc:
+            raise ErroreServizio(exc.cosa + " Nessun flusso creato in n8n.") from None
         dettagli = "\n".join(flussi_ai.descrizione(r) for r in regole)
         piano = "Piano n8n · ora italiana · notifiche tramite ntfy\n" + dettagli
         if not s.config.n8n or not api.credenziali("n8n"):
@@ -189,7 +192,7 @@ async def rispondi(s, utente, dati: Messaggio) -> dict:
             esito = proponi(["progetto", regole], piano)
             risposta["attivabile"] = s.config.ntfy
         risposta["progetto"] = True
-        risposta["ai"] = "Letta · Qwen" if dati.provider == "locale" else dati.provider
+        risposta["ai"] = modello
     elif comando in ("terminale", "uptime", "free -h", "df -h /", "uname -sr", "docker compose ps"):
         cartella = s.config.cartella_richieste
         (cartella / "diagnosi-pc").touch()

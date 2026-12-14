@@ -1,1 +1,1 @@
-In Assistente → PC e n8n descrivi un’automazione. L’AI prepara il piano per treni, promemoria, disco e servizi. Puoi modificarlo, salvare una bozza o attivarlo con notifiche ntfy.
+L’Assistente riprova con Qwen locale se perde il collegamento con Letta durante il piano n8n. La chat distingue gli errori di ViaggiaTreno da quelli del modello e conserva il testo da riprovare.

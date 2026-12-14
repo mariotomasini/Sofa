@@ -48,7 +48,7 @@ def numero(d, campo, ammessi):
     return valore
 
 
-async def valida(client, d, servizi):
+async def valida(client, d, servizi, archivio=None):
     if not isinstance(d, dict):
         raise ErroreServizio(ERRORE)
     tipo = testo(d, "tipo", 12)
@@ -65,8 +65,8 @@ async def valida(client, d, servizi):
         r["ogni"] = numero(d, "ogni", [5, 10, 15, 20, 30, 60])
     if tipo == "treno":
         r["soglia"] = numero(d, "soglia", range(1, 181))
-        r["da"], r["origine"] = await treni.stazione(client, testo(d, "da", 65))
-        r["a"], r["destinazione"] = await treni.stazione(client, testo(d, "a", 65))
+        r["da"], r["origine"] = await treni.stazione(client, testo(d, "da", 65), archivio)
+        r["a"], r["destinazione"] = await treni.stazione(client, testo(d, "a", 65), archivio)
         if r["origine"] == r["destinazione"]:
             raise ErroreServizio("Partenza e arrivo coincidono. Specifica entrambe le stazioni.")
     elif tipo == "promemoria":
@@ -95,11 +95,47 @@ def descrizione(r):
     return f"• {giorni} · {cosa}"
 
 
+async def piano_locale(client, prompt):
+    # Le proposte n8n sono indipendenti dalla memoria. Nessuna chiave o cronologia a Ollama.
+    richiesta = {
+        "model": "qwen3:4b-instruct-2507-q4_K_M", "stream": False, "format": "json", "think": False,
+        "messages": [{"role": "user", "content": prompt}],
+        "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 1200},
+    }
+    try:
+        r = await client.post("http://ollama:11434/api/chat", json=richiesta, timeout=180, follow_redirects=False)
+        if r.status_code == 404:
+            raise ErroreServizio("Ollama non trova Qwen. Controlla il download del modello in Assistente.")
+        if r.status_code >= 500:
+            raise ErroreServizio("Ollama non ha eseguito Qwen. Verifica la RAM libera in Stato del PC.")
+        r.raise_for_status()
+        dati = r.json()
+        risultato = dati["message"]["content"]
+        if not isinstance(risultato, str) or not risultato.strip() or dati.get("done_reason") == "length":
+            raise ValueError()
+        return risultato
+    except httpx.TimeoutException:
+        raise ErroreServizio("Qwen non ha completato il piano in tempo. Prova con un solo controllo.") from None
+    except httpx.HTTPError:
+        raise ErroreServizio("Letta e Ollama non rispondono. Apri PC e n8n e premi Controlla servizi.") from None
+    except (ValueError, TypeError, KeyError):
+        raise ErroreServizio("Risposta di Qwen incompleta. Prova con un solo controllo.") from None
+
+
 async def pianifica(s, provider, richiesta, servizi):
     if provider == "locale" and not s.config.ai:
         raise ErroreServizio("Attiva Letta o seleziona un provider in Chat per progettare il flusso.")
     prompt = ISTRUZIONI.replace("SERVIZI", ", ".join(servizi)) + richiesta
-    risultato = await api.genera(s.client, provider, prompt, secrets.token_hex(32), codice=True)
+    modello = "Letta · Qwen" if provider == "locale" else provider
+    try:
+        risultato = await api.genera(s.client, provider, prompt, secrets.token_hex(32), codice=True)
+    except api.LettaNonDisponibile:
+        if provider != "locale":
+            raise
+        risultato = await piano_locale(s.client, prompt)
+        modello = "Qwen locale · Letta non disponibile"
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        raise ErroreServizio(f"Risposta non disponibile da {provider}. Controlla il collegamento in Chiavi.") from None
     try:
         piano = json.loads(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", risultato.strip()))
     except ValueError:
@@ -113,10 +149,10 @@ async def pianifica(s, provider, richiesta, servizi):
         raise ErroreServizio(ERRORE)
     convalidate = []
     for regola in regole:
-        r = await valida(s.client, regola, servizi)
+        r = await valida(s.client, regola, servizi, s.archivio)
         if r not in convalidate:
             convalidate.append(r)
-    return convalidate
+    return convalidate, modello
 
 
 def orario(r):

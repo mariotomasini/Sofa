@@ -764,6 +764,11 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
   e Sofa verifica fino a sei regole per flusso. Puoi combinare promemoria, spazio sul disco dati,
   disponibilità dei servizi e treni diretti. Sofa costruisce i nodi da queste regole, senza eseguire codice
   o contattare indirizzi scelti dal modello. I controlli programmati funzionano anche a modello spento.
+  - Se la connessione con Letta si interrompe durante la preparazione del piano, Sofa riprova
+    direttamente con lo stesso Qwen locale tramite Ollama. In questo caso il piano riporta
+    **Qwen locale · Letta non disponibile**. La chat ordinaria continua a usare Letta per la memoria.
+    Se fallisce la ricerca di una stazione, Sofa segnala il problema di ViaggiaTreno. Conserva per
+    sette giorni i nomi e i codici delle stazioni trovate e controlla i ritardi in tempo reale.
   - Verifica giorni, orari italiani e soglie. Con **Modifica richiesta** puoi correggere il testo
     e generare un nuovo piano. L’anteprima funziona anche prima di collegare n8n. Solo **Salva bozza**
     o **Crea e attiva in n8n** inviano il flusso a n8n. La conferma vale una volta per due minuti.

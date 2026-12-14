@@ -158,7 +158,7 @@ def test_redirect_esterno_bloccato():
         return httpx.Response(301, headers={"Location": "https://example.org/"})
 
     with pytest.raises(httpx.HTTPStatusError):
-        asyncio.run(treni.stazione(httpx.AsyncClient(transport=httpx.MockTransport(gestore)), "Alfa"))
+        asyncio.run(treni.leggi(httpx.AsyncClient(transport=httpx.MockTransport(gestore)), "autocompletaStazione/ALFA"))
 
 
 def test_manca_stazione():
@@ -180,3 +180,65 @@ def test_promemoria_e_disco(ambiente):
     assert nodi[4]["parameters"]["rule"]["interval"][0]["expression"] == "0 0 * * * 1,2"
     firma = nodi[1]["parameters"]["headerParameters"]["parameters"][0]["value"]
     assert asyncio.run(flussi_ai.evento(s, firma, {}, GIORNO))["avviso"] == "Prepara lo zaino"
+
+
+def test_connessione_letta_interrotta(ambiente):
+    c, dati, s = ambiente
+    tentativi = []
+
+    def gestore(r):
+        tentativi.append(r.url.host)
+        if r.url.host == "letta":
+            raise httpx.RemoteProtocolError("risposta interrotta")
+        assert r.url.host == "ollama" and r.url.path == "/api/chat"
+        assert b"privata-n8n" not in r.content and "authorization" not in r.headers
+        assert json.loads(r.content)["format"] == "json"
+        return httpx.Response(200, json={"message": {"content": json.dumps({"regole": [PIANO["regole"][1]]})}})
+
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    piano = c.post("/api", json={"testo": "Crea un flusso n8n per Jellyfin ogni 10 minuti"}).json()
+    assert "Qwen locale" in piano["ai"] and "conferma" in piano and "jellyfin" in piano["testo"]
+    assert tentativi == ["letta", "ollama"] and not dati.n8n
+    chat = c.post("/api", json={"testo": "Ciao"})
+    assert "Letta" in chat.json()["errore"] and tentativi == ["letta", "ollama", "letta"]
+
+
+def test_letta_occupata(ambiente):
+    c, dati, s = ambiente
+
+    def occupato(r):
+        assert r.url.host == "letta"
+        return httpx.Response(503)
+
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(occupato))
+    errore = proposta(c).json()["errore"]
+    assert "Letta è occupata" in errore and "Nessun flusso" in errore and not dati.n8n
+
+
+@pytest.mark.parametrize("guasto", ["timeout", "503", "ripresa"])
+def test_viaggiatreno_non_disponibile(ambiente, guasto):
+    c, dati, s = ambiente
+    ricerche = []
+    piano = {"regole": [R, {**R, "da": "Beta", "a": "Alfa", "ora": "18:10"}]}
+
+    def gestore(r):
+        if r.url.host == "letta":
+            return httpx.Response(200, json={"testo": json.dumps(piano)})
+        assert r.url.host == "www.viaggiatreno.it"
+        ricerche.append(r.url.path.split("/")[-1])
+        if guasto == "timeout":
+            raise httpx.ReadTimeout("privato")
+        if guasto == "503" or len(ricerche) == 1:
+            return httpx.Response(503, text="privato")
+        return httpx.Response(200, text="ALFA|S00001" if ricerche[-1] == "ALFA" else "BETA|S00002")
+
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    risposta = c.post("/api", json={"testo": "Controlla i treni Trenitalia da Alfa a Beta e il ritorno"}).json()
+    assert not dati.n8n
+    if guasto == "ripresa":
+        assert ricerche == ["ALFA", "ALFA", "BETA"] and "conferma" in risposta
+        assert risposta["testo"].count("ViaggiaTreno") == 2
+    else:
+        errore = risposta["errore"]
+        assert len(ricerche) == 2 and "ViaggiaTreno" in errore and "Nessun flusso" in errore
+        assert "privato" not in errore and "conferma" not in risposta

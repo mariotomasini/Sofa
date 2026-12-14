@@ -61,6 +61,7 @@ function riga(testo, autore) {
   $("dialogo").scrollTop = $("dialogo").scrollHeight;
   return nodo;
 }
+let aggiornamento;
 async function stato(inizio = false) {
   try {
     const d = await richiesta("api");
@@ -75,7 +76,8 @@ async function stato(inizio = false) {
         riga(voce.testo, voce.ai || "Sofa");
       }
     }
-    if (!["spento", "pronto"].includes(d.motore)) setTimeout(() => stato(), 15000);
+    clearTimeout(aggiornamento);
+    if (!["spento", "pronto"].includes(d.motore)) aggiornamento = setTimeout(() => stato(), 15000);
   } catch { $("motore").textContent = "Stato non disponibile. Ricarica il Pannello."; }
 }
 function approva(invii) {
@@ -118,6 +120,8 @@ async function invia(testo, conferma = "", provider = "locale", progetta = false
   } catch (e) {
     lavoro.remove();
     riga(e.message, "Sofa");
+    if (testo && !conferma && !progetta && !$("domanda").value) $("domanda").value = testo;
+    if (provider === "locale" && !conferma) stato();
   } finally {
     attesa = false;
     $("progetta").disabled = false;
