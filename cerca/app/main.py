@@ -9,6 +9,7 @@ import hmac
 import json
 import logging
 import mimetypes
+import os
 import re
 import time
 from contextlib import asynccontextmanager
@@ -25,7 +26,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from . import canali_tv, diagnosi, in_jellyfin, riavvii
+from . import canali_tv, diagnosi, in_jellyfin, media_ai, riavvii
 from . import home as home_netflix
 from .accesso import COOKIE as COOKIE_UTENTE
 from .accesso import DURATA as DURATA_ACCESSO
@@ -254,6 +255,12 @@ modelli.env.globals["v"] = impronta_statici(CARTELLA / "static")
 ID_UTENTE_JELLYFIN = re.compile(r"^[0-9a-f]{32}$")
 
 
+class ConsultaLibreria(BaseModel):
+    titolo: str = Field(max_length=100)
+    tipo: Literal["Series", "Movie", "Movie,Series", "download"]
+    stagione: int | None = Field(default=None, ge=0, le=999)
+
+
 @app.middleware("http")
 async def chi_guarda(request: Request, call_next):
     """Ogni pagina sa chi sta guardando; chi non ha ancora scelto va a "Chi guarda?"."""
@@ -267,6 +274,17 @@ async def chi_guarda(request: Request, call_next):
     prefisso = request.scope.get("root_path") or ""
     if prefisso and percorso.startswith(prefisso):
         percorso = percorso[len(prefisso):] or "/"
+    if percorso == "/interno/libreria":
+        chiave = os.getenv("SOFA_LIBRERIA", "")
+        ricevuta = request.headers.get("X-Sofa-Libreria", "")
+        if request.method != "POST" or not chiave or not hmac.compare_digest(chiave.encode(), ricevuta.encode()):
+            return JSONResponse({}, status_code=403)
+        try:
+            dati = ConsultaLibreria.model_validate(await request.json())
+        except ValueError:
+            return JSONResponse({}, status_code=400)
+        return JSONResponse({"testo": await media_ai.verifica(s, dati.model_dump())},
+                            headers={"Cache-Control": "no-store"})
     if utente is None and not percorso_libero(percorso):
         if percorso.startswith("/api/"):
             return JSONResponse({"errore": "Scegli prima chi sta guardando.", "cosa_fare": "Ricarica la pagina.",

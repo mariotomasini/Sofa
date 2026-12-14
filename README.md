@@ -748,6 +748,18 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
   **Impostazioni** e ricarica la pagina. Il primo avvio può essere lento. Su 8 GB controlla prima la RAM
   disponibile e spegni eventuali moduli pesanti. Se l’AI non parte puoi disattivarla anche da
   **Impostazioni → Manutenzione**. I comandi e gli appunti funzionano anche senza AI.
+- **Domande su Sofa.** Scrivi «Aiuto», «Versione Sofa», «Quali programmi sono attivi?» o «Stato Jellyfin».
+  La chat consulta la guida della versione installata per le domande d’uso. «Moduli» indica la
+  configurazione, «Controlla i servizi» verifica la raggiungibilità dei programmi supportati.
+  «Terminale» e «Esito terminale» avviano e mostrano la diagnosi Linux predefinita.
+- **Libreria e download.** Chiedi «Abbiamo scaricato la serie …?», «E la stagione 2?» o «Cosa stiamo
+  scaricando?». Per 15 minuti puoi riprendere l’ultimo titolo indicando la stagione. L’Assistente chiede a
+  Cerca una lettura amministrativa della libreria Jellyfin, delle serie in Sonarr se configurato, dei
+  trasferimenti qBittorrent e degli ultimi 500 download in Cerca. I risultati sono limitati alle prime
+  corrispondenze. La presenza di una serie in catalogo da sola non garantisce che ci siano tutti gli episodi.
+  Le richieste riconosciute localmente restano sul PC anche con un modello esterno selezionato. Per le
+  altre domande, il modello può chiedere una lettura tra quelle ammesse. Sofa mostra i dati direttamente
+  in chat senza rimandarli al modello. Chi accede al Pannello può vedere questi risultati e la cronologia.
 - **Memoria.** Scrivi «Ricorda che preferisco i thriller» e poi «Cosa ricordi?». Gli appunti espliciti
   (1.500 caratteri complessivi) sono forniti a Qwen insieme a una parte recente della conversazione di Letta.
   Il Pannello mostra gli ultimi 20 scambi. Lo storico locale di Letta, le richieste di coding locale e
@@ -762,13 +774,29 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
   collegato. Scrivi per esempio «Ogni lunedì alle 8 ricordami di fare il backup e controlla ogni 30 minuti
   se restano meno di 10 GiB liberi». Premi **Mostra il piano in chat**. Il modello interpreta la richiesta
   e Sofa verifica fino a sei regole per flusso. Puoi combinare promemoria, spazio sul disco dati,
-  disponibilità dei servizi e treni diretti. Sofa costruisce i nodi da queste regole, senza eseguire codice
-  o contattare indirizzi scelti dal modello. I controlli programmati funzionano anche a modello spento.
+  disponibilità dei servizi, treni diretti, pioggia e altre fonti pubbliche. Sofa costruisce i nodi da
+  queste regole. I controlli programmati funzionano anche a modello spento.
+  - **Pioggia.** Per esempio «Ogni sera alle 19 controlla se domani alle 8 pioverà a Bologna. Se sì,
+    ricordami l’ombrello». In anteprima Sofa cerca il comune italiano su Open-Meteo. All’ora scelta
+    consulta la previsione per le coordinate mostrate. Avvisa se la somma di pioggia e rovesci
+    prevista nell’ora che inizia all’orario richiesto supera zero millimetri. Fonte
+    [Open-Meteo](https://open-meteo.com/), dati geografici [GeoNames](https://www.geonames.org/).
+  - **Nuovi servizi.** Indica un’API pubblica HTTPS che risponde in JSON e il campo da controllare.
+    Per esempio «Ogni 30 minuti leggi l’URL … e se dati.0.posti è inferiore a 5 invia Rimangono
+    {valore} posti». Puoi chiedere confronti numerici, uguaglianza, diversità o «contiene».
+    Controlla l’indirizzo completo, eventuali parametri e il testo in anteprima. Usa esclusivamente
+    indirizzi pubblici e senza credenziali. Il modello può sbagliare URL o nome del campo.
+    **Crea e attiva** prova la lettura dopo la conferma, prima di creare il flusso. **Salva bozza**
+    la rimanda all’esecuzione. Sono ammessi solo GET verso nomi DNS con IPv4 pubblici sulla porta
+    HTTPS standard, senza reindirizzamenti, fino a 512 KiB. Non si possono aggiungere script o
+    autorizzazioni nell’URL. I controlli raggiungono il sito indicato dall’indirizzo IP del PC.
   - Se la connessione con Letta si interrompe durante la preparazione del piano, Sofa riprova
     direttamente con lo stesso Qwen locale tramite Ollama. In questo caso il piano riporta
     **Qwen locale · Letta non disponibile**. La chat ordinaria continua a usare Letta per la memoria.
-    Se fallisce la ricerca di una stazione, Sofa segnala il problema di ViaggiaTreno. Conserva per
-    sette giorni i nomi e i codici delle stazioni trovate e controlla i ritardi in tempo reale.
+    Se ViaggiaTreno risponde HTTP 403, Sofa consulta l’elenco e i tabelloni pubblici di RFI.
+    Su RFI i cambi di binario si riferiscono al primo binario osservato durante il controllo.
+    Le fermate intermedie devono essere identificabili sul tabellone. Una fermata assente o
+    ambigua può impedire il riconoscimento della corsa.
   - Verifica giorni, orari italiani e soglie. Con **Modifica richiesta** puoi correggere il testo
     e generare un nuovo piano. L’anteprima funziona anche prima di collegare n8n. Solo **Salva bozza**
     o **Crea e attiva in n8n** inviano il flusso a n8n. La conferma vale una volta per due minuti.
@@ -786,7 +814,8 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
     ViaggiaTreno può reindirizzare le letture pubbliche a HTTP in chiaro sullo stesso sito.
 - **Chiavi.** Puoi aggiungere OpenAI, DeepSeek, OpenRouter, Groq o Gemini e cambiare il modello suggerito.
   OpenRouter offre anche `openrouter/free`. Verifica sempre disponibilità, quote e prezzi. Se scegli un
-  provider esterno, dopo conferma riceve il singolo messaggio oppure il file con percorso e richiesta di
+  provider esterno, dopo conferma riceve la domanda con eventuali estratti della guida pubblica di Sofa,
+  la richiesta di automazione con le regole disponibili, oppure il file con percorso e richiesta di
   coding. Le richieste esterne sono indipendenti dalla memoria di Letta. Le chiavi sono in file locali
   con accesso limitato, leggibili dall’amministratore del sistema. Il volume `assistente_chiavi` è escluso
   dai backup. Reinseriscile se cambi PC. Su HTTP usa Tailscale o una rete fidata.

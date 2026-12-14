@@ -15,7 +15,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from . import collegamenti_ai as api
-from . import flussi_ai, riavvii
+from . import flussi_ai, guida_ai, riavvii
 from .rete import ErroreServizio
 
 N8N = "http://n8n:5678/api/v1/workflows"
@@ -27,6 +27,7 @@ class Messaggio(BaseModel):
     provider: str = Field(default="locale", max_length=30)
     testo: str = Field(default="", max_length=1200)
     conferma: str = Field(default="", max_length=64)
+    solo_locale: bool = False
     progetta: bool = False
     attiva: bool = False
 
@@ -124,15 +125,39 @@ async def stato(s, utente) -> dict:
 
 
 def richiesta_flusso(comando: str) -> bool:
+    if re.match(r"^(come (?:si |posso |faccio |configuro)|perché |cosa significa |a cosa serve )", comando):
+        return False
     if re.fullmatch(r"crea in n8n un controllo (jellyfin|cerca) ogni (5|10|15|30) minuti", comando):
         return False  # comandi rapidi disponibili anche senza AI
     if comando in ("attiva n8n", "disattiva n8n", "riavvia n8n") or comando.startswith("ricorda "):
         return False
-    if re.search(r"\b(treno|treni|trenitalia)\b", comando) and re.search(
+    if re.search(r"\b(ogni|alle|quotidianamente|giornalmente)\b", comando) and re.search(
+            r"avvis|monitor|controll|notific|automat", comando):
+        return True
+    if re.search(r"\b(treno|treni|trenitalia|meteo|pioggi[a-e]|piove)\b|https://", comando) and re.search(
             r"avvis|monitor|controll|notific|automat|n8n", comando):
         return True
     return bool(re.search(r"\b(n8n|workflow|automazione|flusso)\b", comando)
                 and re.search(r"crea|imposta|configura|progetta|aggiungi|automatizza", comando))
+
+
+async def consulta(s, dati):
+    azione = dati["consulta"]
+    if azione == "pc":
+        return stato_pc(s.config.cartella_dati)
+    if azione == "moduli":
+        moduli = {"Letta": s.config.ai, "n8n": s.config.n8n, "ntfy": getattr(s.config, "ntfy", False)}
+        extra = getattr(s.config, "moduli", "")
+        elenco = ", ".join(nome + (" configurato" if valore else " non configurato") for nome, valore in moduli.items())
+        return f"Sofa {guida_ai.versione()} · {elenco}" + ("\nAltri moduli configurati · " + extra if extra else "")
+    if azione == "servizi":
+        prove = [controlla(s.client, k, v) for k, v in indirizzi(s.config).items()]
+        return "Servizi controllati dal Pannello\n" + "\n".join(await asyncio.gather(*prove))
+    if azione == "flussi":
+        return await automazioni(s)
+    if azione in ("libreria", "download"):
+        return await guida_ai.media(s.client, dati)
+    raise ErroreServizio("Consultazione non disponibile.")
 
 
 async def rispondi(s, utente, dati: Messaggio) -> dict:
@@ -144,6 +169,9 @@ async def rispondi(s, utente, dati: Messaggio) -> dict:
     testo = dati.testo.strip()
     comando = testo.casefold().strip(" ?!.")
     risposta = {}
+    ultima = db.cache_leggi("titolo_" + uid)
+    seguito = re.fullmatch(r"(?:e )?(?:la )?stagione (\d{1,3})", comando)
+    lettura = None
 
     def proponi(azione, descrizione):
         token = secrets.token_hex(24)
@@ -178,12 +206,17 @@ async def rispondi(s, utente, dati: Messaggio) -> dict:
     elif not comando:
         raise ErroreServizio("Scrivi un messaggio.")
     elif dati.progetta or richiesta_flusso(comando):
+        if dati.solo_locale and dati.provider != "locale":
+            return {"richiede_provider": True}
         try:
             regole, modello = await flussi_ai.pianifica(s, dati.provider, testo, indirizzi(s.config))
         except ErroreServizio as exc:
             raise ErroreServizio(exc.cosa + " Nessun flusso creato in n8n.") from None
         dettagli = "\n".join(flussi_ai.descrizione(r) for r in regole)
         piano = "Piano n8n · ora italiana · notifiche tramite ntfy\n" + dettagli
+        if any(r["tipo"] == "api" for r in regole):
+            piano += ("\nControlla indirizzi e dati pubblici prima di confermare. Crea e attiva esegue "
+                      "una lettura di prova senza notifiche. Salva bozza rimanda la lettura all’esecuzione.")
         if not s.config.n8n or not api.credenziali("n8n"):
             esito = piano + "\nAnteprima. Attiva n8n e collegalo in Chiavi, poi ripeti la richiesta."
         else:
@@ -193,7 +226,23 @@ async def rispondi(s, utente, dati: Messaggio) -> dict:
             risposta["attivabile"] = s.config.ntfy
         risposta["progetto"] = True
         risposta["ai"] = modello
-    elif comando in ("terminale", "uptime", "free -h", "df -h /", "uname -sr", "docker compose ps"):
+    elif seguito and ultima:
+        lettura = {"consulta": "libreria", "tipo": "Series", "titolo": ultima, "stagione": int(seguito[1])}
+        esito = await consulta(s, lettura)
+    elif lettura := guida_ai.riconosci(comando):
+        esito = await consulta(s, lettura)
+    elif comando in ("versione", "versione sofa", "moduli", "quali moduli sono attivi", "configurazione sofa"):
+        esito = await consulta(s, {"consulta": "moduli"})
+    elif comando in ("aiuto", "cosa puoi fare", "comandi", "cosa posso chiederti"):
+        esito = ("• Cosa stiamo scaricando? Quali serie abbiamo? Abbiamo scaricato il film …?\n"
+                 "• Versione Sofa, Moduli, Stato del PC, Controlla i servizi o Stato Jellyfin.\n"
+                 "• Terminale avvia la diagnosi Linux. Dopo un minuto scrivi Esito terminale.\n"
+                 "• Riavvia Jellyfin, Attiva n8n o Disattiva Speedtest richiedono conferma.\n"
+                 "• Ricorda che … e Cosa ricordi? gestiscono gli appunti.\n"
+                 "• Elenca flussi n8n oppure descrivi orario, controllo e notifica. Puoi usare treni, pioggia, "
+                 "API JSON pubbliche, spazio libero, servizi e promemoria.\n"
+                 "• Per le modifiche GitHub apri Coding. Per le domande libere usa il modello selezionato.")
+    elif comando in ("terminale", "esegui diagnosi", "uptime", "free -h", "df -h /", "uname -sr", "docker compose ps"):
         cartella = s.config.cartella_richieste
         (cartella / "diagnosi-pc").touch()
         esito = "Diagnosi richiesta al PC. Tra un minuto premi «Esito terminale»."
@@ -216,11 +265,16 @@ async def rispondi(s, utente, dati: Messaggio) -> dict:
         esito = "Appunto salvato sul PC."
     elif comando in ("appunti", "cosa ricordi", "cosa ricordi di me"):
         esito = memoria or "Non ci sono appunti. Scrivi «Ricorda che …»."
-    elif comando in ("stato", "stato del pc", "stato pc") or re.search(r"\b(ram|spazio libero)\b", comando):
+    elif comando in ("stato", "stato del pc", "stato pc", "ram", "spazio libero") or re.search(
+            r"\b(quanto|quanta|mostra|verifica|controlla)\b.*\b(ram|spazio libero)\b", comando):
         esito = stato_pc(s.config.cartella_dati)
-    elif comando in ("servizi", "controllo servizi", "stato servizi", "controlla i servizi"):
-        prove = [controlla(s.client, k, v) for k, v in indirizzi(s.config).items()]
-        esito = "\n".join(await asyncio.gather(*prove))
+    elif comando in ("servizi", "controllo servizi", "stato servizi", "controlla i servizi",
+                      "quali programmi sono attivi", "quali servizi sono attivi", "programmi attivi") or re.fullmatch(
+            r"(?:quali|che) (?:programmi|servizi) (?:sono attivi|sono in esecuzione|stanno girando)(?: sul pc)?", comando):
+        esito = await consulta(s, {"consulta": "servizi"})
+    elif (singolo := re.fullmatch(r"(?:stato (?:di )?|controlla |come sta )([a-z0-9]+)", comando)) and (
+            singolo[1] in indirizzi(s.config)):
+        esito = await controlla(s.client, singolo[1], indirizzi(s.config)[singolo[1]])
     elif comando.startswith("riavvia "):
         nome = comando.split()[-1]
         ammessi = indirizzi(s.config)
@@ -228,7 +282,8 @@ async def rispondi(s, utente, dati: Messaggio) -> dict:
             esito = proponi(["riavvia", nome], f"Riavvio di {nome}. Le sessioni in corso potrebbero interrompersi.")
         else:
             esito = "Posso riavviare solo " + ", ".join(sorted(ammessi)) + "."
-    elif "n8n" in comando or comando in ("automazioni", "elenca flussi"):
+    elif comando in ("n8n", "automazioni", "elenca flussi", "flussi n8n", "elenca flussi n8n", "elenca i flussi n8n") or (
+            comando.startswith("crea in n8n un controllo ")):
         verifica_n8n(s.config)
         if re.search(r"\b(crea|aggiungi|configura|imposta)\b", comando):
             servizio = re.search(r"\b(jellyfin|cerca)\b", comando)
@@ -242,12 +297,26 @@ async def rispondi(s, utente, dati: Messaggio) -> dict:
                          "Prova «Crea in n8n un controllo Jellyfin ogni 15 minuti».")
         else:
             esito = await automazioni(s)
-    elif dati.provider == "locale" and not s.config.ai:
-        esito = "Per le domande libere scrivi «Attiva Letta» oppure collega un provider in Chiavi."
     else:
-        esito = await api.genera(s.client, dati.provider, testo, uid, memoria)
-        risposta["ai"] = "Letta · Qwen" if dati.provider == "locale" else dati.provider
+        if dati.solo_locale and dati.provider != "locale":
+            return {"richiede_provider": True}
+        estratti = guida_ai.estratti(testo)
+        if dati.provider == "locale" and not s.config.ai:
+            esito = ("Guida Sofa\n" + estratti if estratti else
+                     "Per le domande libere scrivi «Attiva Letta» oppure collega un provider in Chiavi.")
+        else:
+            risultato = await api.genera(s.client, dati.provider, testo, uid, memoria, guida=guida_ai.contesto(estratti))
+            lettura = guida_ai.lettura(risultato)
+            if lettura:
+                esito = await consulta(s, lettura)
+            elif risultato.lstrip().startswith("{") and '"consulta"' in risultato:
+                esito = "Non posso eseguire questa consultazione. Scrivi «Aiuto» per i controlli disponibili."
+            else:
+                esito = risultato
+                risposta["ai"] = "Letta · Qwen" if dati.provider == "locale" else dati.provider
 
+    if lettura and lettura.get("consulta") == "libreria" and lettura.get("titolo"):
+        db.cache_scrivi("titolo_" + uid, lettura["titolo"], 900)
     risposta["testo"] = esito
     storia = "chat_" + uid
     righe = json.loads(db.stato_leggi(storia) or "[]")

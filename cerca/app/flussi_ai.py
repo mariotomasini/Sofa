@@ -14,12 +14,16 @@ from datetime import datetime, timedelta
 import httpx
 
 from . import collegamenti_ai as api
-from . import treni
+from . import fonti_ai, treni
 from .rete import ErroreServizio
 
 ISTRUZIONI = """Traduci la richiesta in SOLO codice JSON valido, senza markdown, per un workflow n8n.
 Formato {"regole":[...]} con 1-6 regole. Puoi combinare:
 {"tipo":"treno","da":"stazione di salita","a":"stazione di discesa","ora":"HH:MM","giorni":[1,2,3,4,5],"soglia":6}
+{"tipo":"pioggia","comune":"nome comune italiano","ora":"HH:MM","previsione":"HH:00","fra":1,
+ "testo":"avviso","giorni":[1,2,3,4,5,6,7]}
+{"tipo":"api","url":"https://dominio/percorso","campo":"dati.0.prezzo","operatore":"<",
+ "valore":20,"testo":"Prezzo {valore}","ogni":30,"giorni":[1,2,3,4,5,6,7]}
 {"tipo":"promemoria","testo":"testo notifica","ora":"HH:MM","giorni":[1,2,3,4,5,6,7]}
 {"tipo":"servizio","servizio":"jellyfin","ogni":15,"giorni":[1,2,3,4,5,6,7]}
 {"tipo":"disco","soglia":10,"ogni":30,"giorni":[1,2,3,4,5,6,7]}
@@ -27,6 +31,11 @@ Giorni ISO: lunedì 1, domenica 7. Usa lun-ven per i treni e tutti i giorni per 
 Per i treni diretti crea una regola per ciascuna direzione e orario. Usa i nomi delle stazioni, mai codici.
 La soglia treno è il minimo ritardo in minuti incluso, default 6. Sempre anche cancellazioni e cambio binario.
 Servizio non raggiungibile: SERVIZI. Disco: sotto soglia in GiB. Frequenza ogni 5,10,15,20,30,60 minuti.
+Meteo con pioggia: usa pioggia. ora = orario del controllo, previsione = ora intera della previsione.
+fra = 0 oggi o 1 domani. In testo scrivi il consiglio richiesto. Solo pioggia prevista nell'ora, niente probabilità.
+Per altri servizi usa api con GET pubblico HTTPS JSON. Niente segreti. Se non sai URL o campo chiedili.
+Operatore =, !=, >, >=, <, <= o contiene. Usa un valore JSON semplice. Nel testo {valore} è facoltativo.
+Per api scegli ogni oppure ora, mai entrambi. Campo = percorso con punti e indici da zero.
 Ogni regola invia una notifica ntfy. Non inventare dati. Se mancano dati necessari, la richiesta è fuori
 da queste capacità o richiede azioni diverse, restituisci {"domanda":"chiarimento o limite in italiano"}.
 Richiesta: """
@@ -56,9 +65,9 @@ async def valida(client, d, servizi, archivio=None):
     if not isinstance(giorni, list) or not giorni or any(type(g) is not int or g not in range(1, 8) for g in giorni):
         raise ErroreServizio(ERRORE)
     r = {"tipo": tipo, "giorni": sorted(set(giorni))}
-    if tipo in ("promemoria", "treno"):
+    if tipo in ("promemoria", "treno", "pioggia") or (tipo == "api" and "ora" in d):
         ora = testo(d, "ora", 5)
-        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", ora):
+        if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", ora):
             raise ErroreServizio(ERRORE)
         r["ora"] = ora
     else:
@@ -69,6 +78,21 @@ async def valida(client, d, servizi, archivio=None):
         r["a"], r["destinazione"] = await treni.stazione(client, testo(d, "a", 65), archivio)
         if r["origine"] == r["destinazione"]:
             raise ErroreServizio("Partenza e arrivo coincidono. Specifica entrambe le stazioni.")
+    elif tipo == "pioggia":
+        r["testo"] = testo(d, "testo", 250)
+        r["comune"] = testo(d, "comune", 80)
+        r["fra"] = numero(d, "fra", [0, 1])
+        r["previsione"] = testo(d, "previsione", 5)
+        if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):00", r["previsione"]):
+            raise ErroreServizio("Per la previsione specifica un’ora intera.")
+        if r["fra"] == 0 and r["previsione"] < r["ora"]:
+            raise ErroreServizio("L’ora della previsione è già passata. Specifica se intendi domani.")
+        r["coordinate"] = await fonti_ai.localita(client, r["comune"])
+    elif tipo == "api":
+        for nome, limite in (("url", 600), ("campo", 100), ("operatore", 8), ("testo", 250)):
+            r[nome] = testo(d, nome, limite)
+        r["valore"] = d.get("valore")
+        fonti_ai.valida_api(r)
     elif tipo == "promemoria":
         r["testo"] = testo(d, "testo", 250)
     elif tipo == "disco":
@@ -77,7 +101,7 @@ async def valida(client, d, servizi, archivio=None):
         r["servizio"] = d["servizio"]
     else:
         raise ErroreServizio(ERRORE)
-    if set(d) != set(r) - {"origine", "destinazione"}:
+    if set(d) != set(r) - {"origine", "destinazione", "coordinate"}:
         raise ErroreServizio(ERRORE)
     return r
 
@@ -85,8 +109,19 @@ async def valida(client, d, servizi, archivio=None):
 def descrizione(r):
     giorni = ", ".join(NOMI[g-1] for g in r["giorni"])
     if r["tipo"] == "treno":
-        cosa = (f"{r['da']} → {r['a']} alle {r['ora']}. ViaggiaTreno ogni 2 min da 40 min prima a 10 min dopo. "
+        fonte = "RFI" if any(r[k].startswith("RFI:") for k in ("origine", "destinazione")) else "ViaggiaTreno o RFI"
+        cosa = (f"{r['da']} → {r['a']} alle {r['ora']}. {fonte} ogni 2 min da 40 min prima a 10 min dopo. "
                 f"Avviso da {r['soglia']} min di ritardo, soppressione o cambio binario.")
+    elif r["tipo"] == "pioggia":
+        giorno = "del giorno dopo" if r["fra"] else "dello stesso giorno"
+        cosa = (f"Alle {r['ora']} consulta Open-Meteo per {r['comune']} {r['coordinate']}. "
+                f"Se è prevista pioggia (> 0 mm) nell’ora dalle {r['previsione']} {giorno}, "
+                f"invia «{r['testo']}» con la quantità prevista.")
+    elif r["tipo"] == "api":
+        quando = f"Alle {r['ora']}" if "ora" in r else f"Ogni {r['ogni']} min"
+        atteso = json.dumps(r["valore"], ensure_ascii=False)
+        cosa = (f"{quando} leggi con GET {r['url']}\n"
+                f"Se {r['campo']} {r['operatore']} {atteso}, invia «{r['testo']}».")
     elif r["tipo"] == "promemoria":
         cosa = f"Alle {r['ora']} ricorda «{r['testo']}»."
     else:
@@ -162,7 +197,7 @@ def orario(r):
         ora, minuti = map(int, r["ora"].split(":"))
         ore = sorted({((ora * 60 + minuti + delta) // 60) % 24 for delta in range(-40, 11)})
         return "0 */2 " + ",".join(map(str, ore)) + " * * *"
-    if r["tipo"] == "promemoria":
+    if "ora" in r:
         ora, minuti = map(int, r["ora"].split(":"))
         return f"0 {minuti} {ora} * * {giorni}"
     return f"0 {'0' if r['ogni'] == 60 else '*/' + str(r['ogni'])} * * * {giorni}"
@@ -207,6 +242,14 @@ def compila(regole):
 async def crea(s, indirizzo, regole, attiva):
     if attiva and not s.config.ntfy:
         raise ErroreServizio("Prima di attivare il flusso imposta l’argomento ntfy in Impostazioni.")
+    # Solo dopo il consenso. Non attivare letture con indirizzo o percorso inventato.
+    if attiva:
+        for regola in regole:
+            if regola["tipo"] == "api":
+                try:
+                    await fonti_ai.controlla_api(regola)
+                except ErroreServizio as exc:
+                    raise ErroreServizio(exc.cosa + " Nessun flusso creato in n8n.") from None
     flusso, permessi = compila(regole)
     headers = {"X-N8N-API-KEY": api.credenziali("n8n")["chiave"]}
     try:
@@ -247,17 +290,21 @@ def finestra(r, adesso):
             if partenza.isoweekday() in r["giorni"] and -40 * 60 <= (adesso - partenza).total_seconds() < 11 * 60:
                 return partenza
     elif adesso.isoweekday() in r["giorni"]:
-        if r["tipo"] != "promemoria" or adesso.strftime("%H:%M") == r["ora"]:
+        if "ora" not in r or adesso.strftime("%H:%M") == r["ora"]:
             return adesso
     return None
 
 
 async def valuta(s, r, quando, servizi):
     if r["tipo"] == "treno":
-        titolo, evento = await treni.controlla(s.client, r, quando)
+        titolo, evento = await treni.controlla(s.client, r, quando, s.archivio)
         if not titolo:
             return None, "Corsa non identificata sul tabellone"
         return titolo + " · " + evento if evento else "", titolo
+    if r["tipo"] == "pioggia":
+        return await fonti_ai.pioggia(s.client, r, quando)
+    if r["tipo"] == "api":
+        return await fonti_ai.controlla_api(r)
     if r["tipo"] == "promemoria":
         return r["testo"], "Promemoria"
     if r["tipo"] == "disco":

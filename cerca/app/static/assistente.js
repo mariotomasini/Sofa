@@ -96,7 +96,18 @@ async function invia(testo, conferma = "", provider = "locale", progetta = false
   riga(testo || (attiva ? "Crea e attiva in n8n" : "Confermo"), "Tu");
   const lavoro = riga("Attendi… La prima risposta AI può richiedere qualche minuto.", "Sofa");
   try {
-    const dati = await richiesta("api", {testo, conferma, provider, progetta, attiva});
+    const corpo = {testo, conferma, provider, progetta, attiva};
+    let dati = await richiesta("api", {...corpo, solo_locale: provider !== "locale"});
+    if (dati.richiede_provider) {
+      if (!confirm("Inviare il messaggio a " + provider + "? Il provider può ricevere estratti della guida pubblica " +
+                   "di Sofa. Potrebbero esserci costi API.")) {
+        lavoro.remove();
+        if (!progetta && !$("domanda").value) $("domanda").value = testo;
+        riga("Messaggio non inviato al provider.", "Sofa");
+        return;
+      }
+      dati = await richiesta("api", corpo);
+    }
     lavoro.remove();
     const voce = riga(dati.testo, dati.ai || "Sofa");
     function azione(etichetta, click) {
@@ -131,11 +142,11 @@ async function invia(testo, conferma = "", provider = "locale", progetta = false
 $("progetta").onclick = () => {
   const testo = $("piano").value.trim();
   if (!testo) { $("piano").focus(); return; }
-  if (!attesa && approva("la richiesta di automazione")) invia(testo, "", $("provider").value, true);
+  if (!attesa) invia(testo, "", $("provider").value, true);
 };
 $("scrivi").onsubmit = e => {
   e.preventDefault();
-  if (attesa || !approva("il messaggio")) return;
+  if (attesa) return;
   invia($("domanda").value.trim(), "", $("provider").value);
   $("domanda").value = "";
 };

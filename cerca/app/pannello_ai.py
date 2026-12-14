@@ -25,7 +25,8 @@ ADMIN = {"id": "pannello"}
 
 @asynccontextmanager
 async def ciclo(app):
-    config = SimpleNamespace(ntfy=os.getenv("NOTIFICHE_ATTIVE") == "si",
+    config = SimpleNamespace(moduli=os.getenv("SOFA_MODULI", ""),
+                             ntfy=os.getenv("NOTIFICHE_ATTIVE") == "si",
                              ai=os.getenv("WITH_AI") == "si", n8n=os.getenv("WITH_N8N") == "si",
                              cartella_dati=Path("/dati"), cartella_richieste=Path("/richieste"))
     async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:

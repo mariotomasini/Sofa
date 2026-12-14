@@ -194,3 +194,37 @@ def test_niente_giri_infiniti_con_il_root_path_di_uvicorn(tmp_path):
     assert r.status_code == 303 and r.headers["location"] == "/chi-guarda?dopo=%2Fserie"
     assert c.get("/static/style.css").status_code not in (303, 401)  # gli statici non chiedono chi guarda
     assert c.get("/api/home").status_code == 401
+
+
+def test_lettura_ristretta_assistente(tmp_path, monkeypatch):
+    c = cliente(tmp_path)
+    monkeypatch.setenv("SOFA_LIBRERIA", "riservato")
+    percorso = "/interno/libreria"
+    query = {"titolo": "Esempio", "tipo": "Series", "stagione": 1}
+    assert c.post(percorso, json=query).status_code == 403
+    head = {"X-Sofa-Libreria": "riservato"}
+    assert c.get(percorso, headers=head).status_code == 403
+    assert c.post(percorso, json={"tipo": "altro"}, headers=head).status_code == 400
+    s = app.state.servizi
+
+    async def elenco(url, parametri):
+        if parametri.get("ParentId"):
+            return {"Items": [{"ParentIndexNumber": 1}, {"ParentIndexNumber": 1, "IsMissing": True},
+                              {"ParentIndexNumber": 2}, {"ParentIndexNumber": 1, "LocationType": "Virtual"}]}
+        assert parametri["SearchTerm"] == "Esempio"
+        return {"Items": [{"Id": "123", "Type": "Series", "Name": "Esempio", "Path": "/privato"}]}
+
+    async def coda():
+        return [{"name": "Esempio.S01", "progress": 0.42, "hash": "privato"}, {"name": "Altro", "progress": 0.8}]
+
+    async def sonarr(metodo, rotta):
+        assert metodo == "GET" and rotta == "series"
+        raise httpx.ConnectError("privato")
+
+    s.jellyfin._utente = ADMIN
+    s.jellyfin._get = elenco
+    s.qbit = SimpleNamespace(tutti=coda)
+    s.serie = SimpleNamespace(attivo=True, _api=sonarr)
+    risposta = c.post(percorso, json=query, headers=head).json()["testo"]
+    assert "S1 · 1 ep." in risposta and "S2" not in risposta and "42.0%" in risposta
+    assert "Sonarr non disponibile" in risposta and "privato" not in risposta and "Altro" not in risposta

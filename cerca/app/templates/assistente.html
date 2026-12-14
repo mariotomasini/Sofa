@@ -26,9 +26,9 @@
   </label>
   <section id="chat">
     <div id="dialogo" role="log" aria-label="Conversazione" tabindex="0">
-      <article><strong>Sofa</strong>Come posso aiutarti? Per salvare un appunto sul PC scrivi «Ricorda che …». Per le automazioni e i comandi apri PC e n8n.</article>
+      <article><strong>Sofa</strong>Chiedimi «Cosa stiamo scaricando?», «Quali servizi sono attivi?» o «Come funziona il backup?». Premi Aiuto per altri esempi.</article>
     </div>
-    <div id="scelte"><button data-testo="Stato del PC">Stato del PC</button><button data-testo="Cosa ricordi?">Appunti</button><button data-testo="Attiva Letta" id="attiva">Attiva Letta</button></div>
+    <div id="scelte"><button data-testo="Aiuto">Aiuto</button><button data-testo="Stato del PC">Stato del PC</button><button data-testo="Cosa ricordi?">Appunti</button><button data-testo="Attiva Letta" id="attiva">Attiva Letta</button></div>
     <form id="scrivi">
       <input id="domanda" aria-label="Messaggio" placeholder="Scrivi un messaggio…" autocomplete="off" maxlength="1200" required>
       <button type="submit">Invia</button>
@@ -37,7 +37,11 @@
   </section>
   <section id="pc" hidden>
     <h2>Progetta un flusso con l’AI</h2>
-    <p>Descrivi quando e come vuoi essere avvisato. Puoi combinare treni diretti, promemoria, spazio su disco e disponibilità dei servizi. Rivedi il piano prima di salvarlo o attivarlo.</p>
+    <p>Descrivi quando e come vuoi essere avvisato. Puoi combinare treni, pioggia prevista, promemoria, disco, servizi e API pubbliche JSON. Prima di confermare controlla la fonte, gli orari e la condizione.</p>
+    <details><summary>Come collegare un nuovo servizio</summary>
+      <p>Indica l’indirizzo HTTPS di un’API pubblica che risponde in JSON, il campo da leggere, la condizione e la frequenza. Per esempio «Ogni ora controlla il campo dati.0.posti e avvisami se è inferiore a 5». Aggiungi l’URL del servizio. Puoi usare {valore} nel testo della notifica.</p>
+      <p>Usa solo indirizzi pubblici senza chiavi o password. Per il meteo scrivi il comune italiano e specifica quando controllare e per quale ora vuoi la previsione. Sofa cerca il comune su Open-Meteo durante l’anteprima.</p>
+    </details>
     <label for="piano">Descrivi il flusso per il modello selezionato</label>
     <textarea id="piano" rows="4" maxlength="1200" placeholder="Dal lunedì al venerdì controlla il treno da … a … delle … e il ritorno alle … . Avvisami con ntfy per ritardi oltre 5 minuti."></textarea>
     <div><button id="progetta" class="primario">Mostra il piano in chat</button></div>

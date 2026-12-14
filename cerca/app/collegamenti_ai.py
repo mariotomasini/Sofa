@@ -72,11 +72,11 @@ class LettaNonDisponibile(ErroreServizio):
     """Solo le richieste senza memoria possono usare direttamente lo stesso Qwen."""
 
 
-async def genera(client, provider, testo, uid, memoria="", codice=False):
+async def genera(client, provider, testo, uid, memoria="", codice=False, guida=""):
     if provider == "locale":
         try:
             r = await client.post("http://letta:8080/chat", json={"id": uid, "testo": testo, "memoria": memoria,
-                                                                 "codice": codice}, timeout=255)
+                                                                 "codice": codice, "guida": guida}, timeout=255)
             if r.status_code == 503:
                 raise ErroreServizio("Letta è occupata o sta scaricando Qwen. Attendi che sia disponibile.")
             if r.status_code == 502:
@@ -98,9 +98,11 @@ async def genera(client, provider, testo, uid, memoria="", codice=False):
     if not d:
         raise ErroreServizio("Collega prima il provider.")
     # Richiesta indipendente. Nessuna cronologia locale, strumento o appunto personale.
+    messaggi = [{"role": "system", "content": guida}] if guida else []
+    messaggi.append({"role": "user", "content": testo})
     r = await client.post(PROVIDER[provider][0] + "/chat/completions",
                           headers={"Authorization": "Bearer " + d["chiave"]},
-                          json={"model": d["modello"], "messages": [{"role": "user", "content": testo}]},
+                          json={"model": d["modello"], "messages": messaggi},
                           timeout=180, follow_redirects=False)
     if not r.is_success:
         raise ErroreServizio(f"{provider} ha risposto con errore {r.status_code}. Controlla chiave, modello e quota.")

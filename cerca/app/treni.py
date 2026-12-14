@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from . import rfi
 from .rete import ErroreServizio
 
 ROMA = ZoneInfo("Europe/Rome")
@@ -36,6 +37,8 @@ async def cerca_stazione(client, nome):
             return await leggi(client, "autocompletaStazione/" + quote(nome))
         except httpx.HTTPStatusError as exc:
             stato = exc.response.status_code
+            if stato == 403:
+                return None
             if stato not in (502, 503, 504) or tentativo:
                 raise ErroreServizio(f"ViaggiaTreno ha risposto HTTP {stato} cercando {nome}. Riprova più tardi.") from None
         except httpx.RequestError as exc:
@@ -54,7 +57,13 @@ async def stazione(client, nome, archivio=None):
         salvata = archivio.cache_leggi(chiave)
         if salvata:
             return tuple(salvata)
+    if archivio and archivio.cache_leggi("preferisci_rfi"):
+        return await rfi.stazione(client, nome, archivio)
     r = await cerca_stazione(client, nome)
+    if r is None:
+        if archivio:
+            archivio.cache_scrivi("preferisci_rfi", True, 86400)
+        return await rfi.stazione(client, nome, archivio)
     scelte = {}
     for riga in r.text.splitlines():
         etichetta, _, codice = riga.partition("|")
@@ -108,7 +117,21 @@ def avviso(riga, corsa, partenza, soglia):
     return eventi
 
 
-async def controlla(client, regola, quando):
+async def controlla(client, regola, quando, archivio=None):
+    if (regola["origine"].startswith("RFI:") or regola["destinazione"].startswith("RFI:")
+            or (archivio and archivio.cache_leggi("preferisci_rfi"))):
+        return await rfi.controlla(client, regola, quando, archivio)
+    try:
+        return await viaggiatreno(client, regola, quando)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 403:
+            raise
+        if archivio:
+            archivio.cache_scrivi("preferisci_rfi", True, 86400)
+        return await rfi.controlla(client, regola, quando, archivio)
+
+
+async def viaggiatreno(client, regola, quando):
     righe = await partenze(client, regola["origine"], quando)
     for riga in righe:
         if riga.get("compOrarioPartenza") != regola["ora"] or not riga.get("orarioPartenza"):
@@ -119,8 +142,8 @@ async def controlla(client, regola, quando):
         diretta = riga.get("destinazione", "").upper() == regola["a"]
         try:
             corsa = await dettagli(client, riga)
-        except (httpx.HTTPError, ValueError):
-            if not diretta:
+        except (httpx.HTTPError, ValueError) as exc:
+            if not diretta or (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 403):
                 raise
             corsa = {}
         fermate = corsa.get("fermate") or []

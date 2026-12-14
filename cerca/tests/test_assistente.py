@@ -116,3 +116,53 @@ def test_coding(chat):
     assert [r.method for r in richieste[-3:]] == ["POST", "PUT", "POST"]
     assert json.loads(richieste[-2].content)["branch"].startswith("sofa/")
     assert json.loads(richieste[-1].content)["draft"] is True
+
+
+def test_domanda_locale_con_provider_e_seguito(chat, monkeypatch):
+    c, _ = chat
+    interrogazioni = []
+    monkeypatch.setenv("SOFA_LIBRERIA", "chiave-interna")
+
+    def gestore(r):
+        assert r.url.host == "cerca" and r.headers["X-Sofa-Libreria"] == "chiave-interna"
+        interrogazioni.append(json.loads(r.content))
+        return httpx.Response(200, json={"testo": "Jellyfin · Esempio · S1 · 4 ep."})
+
+    app.state.servizi.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    for t in ("Abbiamo già scaricato la nuova serie di Esempio?", "E la stagione 2?", "Cosa stiamo scaricando?"):
+        risultato = c.post("/api", json={"testo": t, "provider": "Groq", "solo_locale": True})
+        assert "Jellyfin" in risultato.json()["testo"]
+    assert interrogazioni[0] == {"titolo": "esempio", "tipo": "Series", "stagione": None}
+    assert interrogazioni[1]["stagione"] == 2 and interrogazioni[1]["titolo"] == "esempio"
+    assert interrogazioni[2]["tipo"] == "download"
+
+
+def test_guida_e_consultazione_senza_effetti(chat, monkeypatch, tmp_path):
+    from app import guida_ai
+
+    c, _ = chat
+    monkeypatch.setattr(guida_ai, "GUIDA", tmp_path)
+    (tmp_path / "README.md").write_text("## Notifiche sul telefono\n\nGuida per collegare ntfy al telefono.")
+    (tmp_path / "VERSION").write_text("1.2.3")
+    assert "1.2.3" in c.post("/api", json={"testo": "Moduli"}).json()["testo"]
+    assert "Terminale" in c.post("/api", json={"testo": "Aiuto"}).json()["testo"]
+    chiamate = []
+
+    def gestore(r):
+        assert r.url.host == "api.deepseek.com"
+        corpo = json.loads(r.content)
+        assert "Guida per collegare ntfy" in corpo["messages"][0]["content"]
+        assert "privato" not in str(corpo)
+        chiamate.append(r)
+        risposta = '{"consulta":"pc"}' if len(chiamate) == 1 else '{"consulta":"riavvia","servizio":"jellyfin"}'
+        return httpx.Response(200, json={"choices": [{"message": {"content": risposta}}]})
+
+    app.state.servizi.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    c.post("/api", json={"testo": "Ricorda che preferisco il canale privato"})
+    domanda = {"testo": "Come configuro le notifiche su ntfy?", "provider": "DeepSeek"}
+    assert c.post("/api", json={**domanda, "solo_locale": True}).json() == {"richiede_provider": True}
+    assert not chiamate
+    assert "Disco" in c.post("/api", json=domanda).json()["testo"]
+    r = c.post("/api", json=domanda).json()
+    assert "Non posso" in r["testo"] and "conferma" not in r and len(chiamate) == 2
+    assert not (tmp_path / "riavvia-jellyfin").exists()

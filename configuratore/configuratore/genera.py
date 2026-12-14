@@ -216,6 +216,10 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         # ":8080" se il sito non è sulla porta 80: serve ai link che dal Pannello tornano a Cerca
         porta_principale=porta_nell_indirizzo(imp.get("HTTP_PORT", "80")),
     )
+    moduli = ("sonarr", "lidarr", "navidrome", "soulseek", "sonos", "immich", "bazarr", "flaresolverr", "unpackerr",
+              "vpn", "beszel", "tgarr", "adguard", "homeassistant", "evcc", "speedtest", "tv")
+    valori["moduli_assistente"] = ", ".join(nome for nome in moduli if valori[nome])
+    valori["chiave_libreria"] = hashlib.sha256(("libreria:" + valori["hash_password"]).encode()).hexdigest()
     valori["chiave_assistente"] = hashlib.sha256(("sofa:" + valori["hash_password"]).encode()).hexdigest()
     return valori
 
