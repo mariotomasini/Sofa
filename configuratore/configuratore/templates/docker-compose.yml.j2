@@ -863,7 +863,7 @@ services:
     mem_limit: 3700m
 
   letta:
-    image: mediabox/letta:0.34.98-1
+    image: mediabox/letta:0.34.98-2
     build:
       context: ../cerca/letta
     restart: unless-stopped
@@ -890,12 +890,16 @@ services:
 {%- endif %}
     environment:
       SOFA_INTERNO: "{{ chiave_assistente }}"
+      SOFA_LIBRERIA: "{{ chiave_libreria }}"
+      SOFA_MODULI: "{{ moduli_assistente }}"
       NOTIFICHE_ATTIVE: "{{ 'si' if NTFY_TOPIC else 'no' }}"
       WITH_AI: "{{ 'si' if ai else 'no' }}"
       WITH_N8N: "{{ 'si' if n8n else 'no' }}"
     volumes:
       - assistente_chiavi:/chiavi
       - assistente_dati:/dati
+      - ../README.md:/guida/README.md:ro
+      - ../VERSION:/guida/VERSION:ro
       - ../richieste:/richieste
     cpu_shares: *sottofondo
 
@@ -910,6 +914,7 @@ services:
     user: "{{ PUID }}:{{ PGID }}"
     environment:
       TZ: "{{ TZ }}"
+      SOFA_LIBRERIA: "{{ chiave_libreria }}"
       TMDB_API_KEY: "{{ TMDB_API_KEY }}"
       PAESE: "{{ PAESE }}"
       TV_INTERNET: "{{ TV_INTERNET | default('si') }}"

@@ -375,6 +375,11 @@ def test_chat_opzionale(cartella):
     assert compose["services"]["assistente"]["environment"]["NOTIFICHE_ATTIVE"] == "si"
     servizi = compose["services"]
     assert "N8N_TOKEN" not in servizi["cerca"]["environment"]
+    chiave = servizi["assistente"]["environment"]["SOFA_LIBRERIA"]
+    assert chiave and chiave == servizi["cerca"]["environment"]["SOFA_LIBRERIA"]
+    assert chiave != servizi["assistente"]["environment"]["SOFA_INTERNO"]
+    assert "SOFA_INTERNO" not in servizi["cerca"]["environment"]
+    assert "../README.md:/guida/README.md:ro" in servizi["assistente"]["volumes"]
     assert "assistente_chiavi:/chiavi" in servizi["assistente"]["volumes"]
     assert servizi["assistente"]["environment"]["WITH_AI"] == "si"
     assert compose["networks"]["assistente"]["internal"]

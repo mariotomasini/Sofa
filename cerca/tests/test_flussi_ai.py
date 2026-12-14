@@ -242,3 +242,123 @@ def test_viaggiatreno_non_disponibile(ambiente, guasto):
         errore = risposta["errore"]
         assert len(ricerche) == 2 and "ViaggiaTreno" in errore and "Nessun flusso" in errore
         assert "privato" not in errore and "conferma" not in risposta
+
+
+def test_meteo_fascia_domani(ambiente):
+    c, dati, s = ambiente
+    regola = {"tipo": "pioggia", "comune": "Alfa", "ora": "20:00", "previsione": "06:00", "fra": 1,
+              "testo": "Porta un ombrello", "giorni": [1, 2, 3, 4, 5, 6, 7]}
+    dati.piano = {"regole": [regola]}
+    originale = s.client
+    quantita = [0]
+
+    async def gestore(r):
+        if r.url.host == "geocoding-api.open-meteo.com":
+            return httpx.Response(200, json={"results": [{"name": "Alfa", "latitude": 45, "longitude": 11,
+                                                          "country_code": "IT", "timezone": "Europe/Rome"}]})
+        if r.url.host == "api.open-meteo.com":
+            assert "X-N8N-API-KEY" not in r.headers
+            return httpx.Response(200, json={"hourly": {"time": ["2026-12-15T06:00", "2026-12-15T07:00"],
+                                                           "rain": [8, 0], "showers": [1, quantita[0]]}})
+        return await originale.send(r)
+
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    piano = c.post("/api", json={"testo": "Ogni sera controlla il meteo ad Alfa e avvisami se domani piove"}).json()
+    assert "Open-Meteo" in piano["testo"] and "06:00" in piano["testo"] and not dati.n8n
+    assert c.post("/api", json={"conferma": piano["conferma"], "attiva": True}).is_success
+    nodi = json.loads(dati.n8n[0].content)["nodes"]
+    assert nodi[0]["parameters"]["rule"]["interval"][0]["expression"].startswith("0 0 20 ")
+    firma = nodi[1]["parameters"]["headerParameters"]["parameters"][0]["value"]
+    ora = GIORNO.replace(hour=20, minute=0)
+    assert not asyncio.run(flussi_ai.evento(s, firma, {}, GIORNO))["avviso"]
+    assert not asyncio.run(flussi_ai.evento(s, firma, {}, ora))["avviso"]
+    r = {**regola, "coordinate": [45, 11]}
+    quantita[0] = 0.4
+    assert "Porta un ombrello" in asyncio.run(flussi_ai.valuta(s, r, ora, {}))[0]
+    quantita[0] = None
+    with pytest.raises(ErroreServizio):
+        asyncio.run(flussi_ai.valuta(s, r, ora, {}))
+
+
+def test_api_dopo_conferma(ambiente, monkeypatch):
+    from app import fonti_ai
+
+    c, dati, s = ambiente
+    url = "https://esempio.org/dati"
+    regola = {"tipo": "api", "url": url, "ogni": 30, "campo": "posti.0.liberi", "operatore": "<",
+              "valore": 3, "testo": "Solo {valore} posti", "giorni": [1]}
+    dati.piano = {"regole": [regola]}
+    chiamate = []
+
+    async def valore(url):
+        chiamate.append(url)
+        return {"posti": [{"liberi": 2}]}
+
+    monkeypatch.setattr(fonti_ai, "leggi_api", valore)
+    piano = proposta(c).json()
+    assert url in piano["testo"] and "posti.0.liberi" in piano["testo"] and not dati.n8n and not chiamate
+    assert c.post("/api", json={"conferma": piano["conferma"], "attiva": True}).is_success
+    assert chiamate == [url] and len(dati.n8n) == 2
+    assert asyncio.run(flussi_ai.valuta(s, regola, GIORNO, {}))[0] == "Solo 2 posti"
+    dati.piano = {"regole": [{**regola, "campo": "assente"}]}
+    token = proposta(c).json()["conferma"]
+    assert c.post("/api", json={"conferma": token, "attiva": True}).is_error
+    assert len(dati.n8n) == 2
+
+
+@pytest.mark.parametrize("url", ["http://esempio.org", "https://127.0.0.1/", "https://interno.local/",
+                                 "https://esempio.org:8443/", "https://nome:segreto@esempio.org/",
+                                 "https://esempio.org/?api_key=segreto", "https://host/"])
+def test_rifiuta_fonti(url):
+    from app import fonti_ai
+
+    with pytest.raises(ErroreServizio):
+        fonti_ai.indirizzo(url)
+
+
+def test_api_dns_privato(monkeypatch):
+    from app import fonti_ai
+
+    async def risolvi():
+        async def indirizzi(*args, **kwargs):
+            return [(None, None, None, None, (ip, 443)) for ip in ("8.8.8.8", "192.168.10.1")]
+
+        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", indirizzi)
+        await fonti_ai.ip_pubblico("esempio.org")
+
+    with pytest.raises(ErroreServizio):
+        asyncio.run(risolvi())
+
+
+def test_tabellone_rfi_dopo_403(ambiente):
+    c, dati, s = ambiente
+    tentativi = []
+    originale = s.client
+
+    async def gestore(r):
+        if r.url.host == "www.viaggiatreno.it":
+            tentativi.append(r)
+            return httpx.Response(403)
+        if r.url.host != "iechub.rfi.it":
+            return await originale.send(r)
+        if not r.url.params:
+            return httpx.Response(200, text='<option value="12">ALFA</option><option value="13">BETA CENTRALE</option>')
+        assert r.url.params["PlaceId"] == "12"
+        return httpx.Response(200, text=f"""
+          <label id="UltimoaggiData">14/12/2026 alle ore 08:04:30</label>
+          <tr name="treno"><td id="RTreno">123</td><td id="RStazione">ALTRO</td><td id="ROrario">08:15</td>
+          <td id="RRitardo">{dati.ritardo}</td><td id="RBinario">{dati.binario}</td>
+          <td id="RDettagli">FERMA A: BETA C.LE (09:00) - ALTRO (10:00)</td></tr>""")
+
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    piano = proposta(c).json()
+    assert "RFI" in piano["testo"] and "BETA CENTRALE" in piano["testo"] and not dati.n8n
+    regola = asyncio.run(flussi_ai.valida(s.client, R, {}, s.archivio))
+    assert "7 min" in asyncio.run(flussi_ai.valuta(s, regola, GIORNO, {}))[0]
+    dati.binario = 5
+    assert "binario cambiato da 3 a 5" in asyncio.run(flussi_ai.valuta(s, regola, GIORNO, {}))[0]
+    dati.ritardo = "CANCELLATO"
+    assert "soppresso" in asyncio.run(flussi_ai.valuta(s, regola, GIORNO, {}))[0]
+    with pytest.raises(ErroreServizio):
+        asyncio.run(flussi_ai.valuta(s, regola, GIORNO.replace(day=15), {}))
+    assert len(tentativi) == 1

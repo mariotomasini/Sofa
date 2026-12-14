@@ -52,3 +52,6 @@ h2 { margin:6px 0 0; font-size:1.2rem; }
 }
 #piano { font: inherit; resize: vertical; }
 #dialogo button:not(:last-child) { background:var(--rialzo-2); color:var(--testo); }
+
+#pc summary { color:var(--lampada); cursor:pointer; font-size:.94rem; }
+#pc details p { margin-top:8px; }
