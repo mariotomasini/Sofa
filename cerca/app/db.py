@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS pulizia (
     dimensione INTEGER NOT NULL,
     motivo TEXT
 );
+CREATE TABLE IF NOT EXISTS conversazioni (
+    utente TEXT NOT NULL, id TEXT NOT NULL, titolo TEXT NOT NULL, aggiornata REAL NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'locale', PRIMARY KEY(utente, id)
+);
+CREATE TABLE IF NOT EXISTS turni_chat (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, utente TEXT NOT NULL, chat TEXT NOT NULL, dati TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turni_per_chat ON turni_chat(utente, chat, id);
 CREATE TABLE IF NOT EXISTS stato (
     chiave TEXT PRIMARY KEY,
     valore TEXT

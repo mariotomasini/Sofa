@@ -2,69 +2,67 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Assistente · Sofa</title>
   <link rel="icon" href="static/logo.svg">
   <link rel="stylesheet" href="static/assistente.css">
   <script defer src="static/assistente.js"></script>
 </head>
 <body>
-<main class="chat-sofa">
+<aside id="laterale" aria-label="Menu">
+  <div class="marca">
+    <a href="/"><img src="static/logo.svg" width="30" height="30" alt=""> Sofa</a>
+    <button id="chiudi" class="icona mobile" aria-label="Chiudi menu"><svg><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <button class="nuova" id="nuova"><svg><path d="M12 5v14M5 12h14"/></svg>Nuova chat</button>
+  <h2>Conversazioni</h2>
+  <nav id="elenco" aria-label="Conversazioni"></nav>
+  <footer>
+    <button data-sezione="codice"><svg><path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/></svg>Coding</button>
+    <button data-sezione="chiavi"><svg><circle cx="7.5" cy="12" r="4.5"/><path d="M12 12h10m-2 0v4m-4-4v3"/></svg>Chiavi e modelli</button>
+    <a href="/impostazioni/"><svg><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Impostazioni</a>
+    <a href="/"><svg><path d="M10 5l-7 7 7 7M3 12h18"/></svg>Pannello</a>
+    <small id="motore" role="status">Connessione al PC…</small>
+  </footer>
+</aside>
+<div id="velo" hidden></div>
+<main>
   <header>
-    <a href="/" class="marca"><img src="static/logo.svg" width="32" height="32" alt=""> Pannello</a>
-    <a href="/impostazioni/" target="_blank" rel="noopener">Impostazioni</a>
+    <button id="menu" class="icona mobile" aria-label="Apri conversazioni" aria-expanded="false" aria-controls="laterale"><svg><path d="M3 6h18M3 12h12M3 18h18"/></svg></button>
+    <button id="torna" hidden><svg><path d="M10 5l-7 7 7 7M3 12h18"/></svg>Chat</button>
+    <h1 id="titolo">Assistente</h1>
+    <select id="provider" aria-label="Modello"><option value="locale">Qwen locale</option></select>
+    <button class="nuova icona mobile" aria-label="Nuova chat"><svg><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M10 14l1-4 8-8 3 3-8 8z"/></svg></button>
   </header>
-  <div class="testa"><h1>Assistente</h1><p id="motore" role="status">Connessione al PC…</p></div>
-  <nav aria-label="Sezioni">
-    <button data-sezione="chat" aria-pressed="true">Chat</button>
-    <button data-sezione="pc">PC e n8n</button>
-    <button data-sezione="codice">Coding</button>
-    <button data-sezione="chiavi">Chiavi</button>
-  </nav>
-  <label class="motore" id="modelli">Modello
-    <select id="provider"><option value="locale">Locale · Letta e Qwen</option></select>
-  </label>
   <section id="chat">
     <div id="dialogo" role="log" aria-label="Conversazione" tabindex="0">
-      <article><strong>Sofa</strong>Chiedimi «Cosa stiamo scaricando?», «Quali servizi sono attivi?» o «Come funziona il backup?». Premi Aiuto per altri esempi.</article>
+      <div id="inizio">
+        <img src="static/logo.svg" alt="" width="50" height="50">
+        <h2>Come posso aiutarti?</h2>
+        <p>Chiedimi di controllare Sofa o dimmi quando vuoi ricevere un avviso.</p>
+      </div>
+      <button id="precedenti" hidden>Messaggi precedenti</button>
     </div>
-    <div id="scelte"><button data-testo="Aiuto">Aiuto</button><button data-testo="Stato del PC">Stato del PC</button><button data-testo="Cosa ricordi?">Appunti</button><button data-testo="Attiva Letta" id="attiva">Attiva Letta</button></div>
-    <form id="scrivi">
-      <input id="domanda" aria-label="Messaggio" placeholder="Scrivi un messaggio…" autocomplete="off" maxlength="1200" required>
-      <button type="submit">Invia</button>
-    </form>
-    <small>Conversazioni e appunti sono salvati sul PC e nei backup. Evita password e chiavi API. Le risposte AI possono contenere errori.</small>
-  </section>
-  <section id="pc" hidden>
-    <h2>Progetta un flusso con l’AI</h2>
-    <p>Descrivi quando e come vuoi essere avvisato. Puoi combinare treni, pioggia prevista, promemoria, disco, servizi e API pubbliche JSON. Prima di confermare controlla la fonte, gli orari e la condizione.</p>
-    <details><summary>Come collegare un nuovo servizio</summary>
-      <p>Indica l’indirizzo HTTPS di un’API pubblica che risponde in JSON, il campo da leggere, la condizione e la frequenza. Per esempio «Ogni ora controlla il campo dati.0.posti e avvisami se è inferiore a 5». Aggiungi l’URL del servizio. Puoi usare {valore} nel testo della notifica.</p>
-      <p>Usa solo indirizzi pubblici senza chiavi o password. Per il meteo scrivi il comune italiano e specifica quando controllare e per quale ora vuoi la previsione. Sofa cerca il comune su Open-Meteo durante l’anteprima.</p>
-    </details>
-    <label for="piano">Descrivi il flusso per il modello selezionato</label>
-    <textarea id="piano" rows="4" maxlength="1200" placeholder="Dal lunedì al venerdì controlla il treno da … a … delle … e il ritorno alle … . Avvisami con ntfy per ritardi oltre 5 minuti."></textarea>
-    <div><button id="progetta" class="primario">Mostra il piano in chat</button></div>
-    <h2>Diagnosi e terminale</h2>
-    <p>Il PC esegue un gruppo fisso di comandi Linux entro un minuto. Include uptime, memoria, spazio, kernel e stato dei container.</p>
-    <div><button data-testo="Terminale">Esegui diagnosi</button> <button data-testo="Esito terminale">Esito terminale</button> <button data-testo="Controlla i servizi">Controlla servizi</button></div>
-    <h2>Moduli</h2>
-    <div><select id="modulo" aria-label="Modulo"><option>Letta</option><option>n8n</option><option>Speedtest</option></select>
-      <button data-azione="Attiva">Attiva</button> <button data-azione="Disattiva">Disattiva</button></div>
-    <div><select id="servizio" aria-label="Servizio"></select> <button data-azione="Riavvia">Riavvia</button></div>
-    <h2>Automazioni <a id="link-n8n" href="/n8n" target="_blank" rel="noopener">Apri n8n</a></h2>
-    <p>Al primo accesso crea il proprietario di n8n. Genera la chiave in Settings → n8n API e aggiungila in Chiavi. Per gli avvisi configura anche ntfy in Impostazioni. I comandi rapidi qui sotto salvano solo bozze.</p>
-    <div><button data-testo="Flussi n8n">Elenca flussi</button>
-      <button data-testo="Crea in n8n un controllo Jellyfin ogni 15 minuti">Controllo Jellyfin</button>
-      <button data-testo="Crea in n8n un controllo Cerca ogni 30 minuti">Controllo Cerca</button></div>
+    <div class="fondo">
+      <div id="progetto" hidden>
+        <button id="riprendi"></button>
+        <button class="icona" id="annulla" aria-label="Chiudi proposta n8n"><svg><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <form id="scrivi">
+        <textarea id="domanda" aria-label="Messaggio" rows="1" placeholder="Scrivi a Sofa…" autocomplete="off" maxlength="1200" required></textarea>
+        <button type="submit" class="icona primario" aria-label="Invia" disabled><svg><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+      </form>
+    </div>
   </section>
   <section id="chiavi" hidden>
     <h2>Collegamenti</h2>
     <p>Le chiavi restano nel volume locale dedicato, escluse dai backup. Chi amministra il server può leggerle. Per GitHub usa un token limitato al repository, con lettura e scrittura di Contents e Pull requests.</p>
+    <p>Per <a id="link-n8n" href="/n8n" target="_blank" rel="noopener">n8n</a> crea il proprietario e genera la chiave in Settings → n8n API. Per le notifiche imposta anche ntfy in Impostazioni.</p>
     <label>Servizio<select id="fornitore"></select></label>
     <label id="campo-modello">Modello<input id="modello" maxlength="128" autocomplete="off"></label>
     <label>Chiave API o token<input type="password" id="chiave" autocomplete="off" maxlength="2048"></label>
     <div><button id="salva" class="primario">Salva</button> <button id="rimuovi">Rimuovi</button></div>
+    <small>Conversazioni e appunti sono salvati sul PC e nei backup. Evita segreti in chat. Le risposte AI possono contenere errori.</small>
     <small>OpenRouter offre il router openrouter/free. I modelli disponibili, le tariffe e le quote dipendono dal provider. Rimuovere la chiave qui non la revoca sul servizio.</small>
   </section>
   <section id="codice" hidden>
@@ -86,5 +84,14 @@
   </section>
   <div id="esito" role="status"></div>
 </main>
+<dialog id="permesso" aria-labelledby="destinazione">
+  <form method="dialog">
+    <h2 id="destinazione"></h2>
+    <p>Il provider potrà ricevere il messaggio, gli scambi recenti con lui in questa chat, il servizio appena consultato, il piano in corso e parti della guida. Possono applicarsi costi API.</p>
+    <label hidden><input type="checkbox" id="risultato"> Includi domanda e risultato dell’ultimo controllo locale</label>
+    <label hidden><input type="checkbox" id="condividi"> Includi gli appunti condivisi nella risposta libera</label>
+    <div><button value="no" autofocus>Annulla</button> <button value="si" class="primario">Invia</button></div>
+  </form>
+</dialog>
 </body>
 </html>

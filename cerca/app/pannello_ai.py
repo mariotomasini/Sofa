@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from . import assistente, flussi_ai
+from . import assistente, dialoghi_ai, flussi_ai
 from . import collegamenti_ai as api
 from .db import Archivio
 from .rete import ErroreServizio
@@ -82,15 +82,47 @@ async def statico(nome: str):
 
 
 @app.get("/api")
-async def stato():
+async def stato(chat: str = dialoghi_ai.PRIMA):
     s = app.state.servizi
-    return {**await assistente.stato(s, ADMIN), "collegamenti": api.pubblici(), "n8n": s.config.n8n,
+    return {**await assistente.stato(s, ADMIN, chat), "collegamenti": api.pubblici(), "n8n": s.config.n8n,
             "servizi": list(assistente.indirizzi(s.config))}
 
 
 @app.post("/api")
 async def chat(dati: assistente.Messaggio):
-    return await assistente.rispondi(app.state.servizi, ADMIN, dati)
+    s = app.state.servizi
+    if not hasattr(s, "occupate"):
+        s.occupate = set()
+    if dati.chat in s.occupate:
+        raise ErroreServizio("C’è una risposta in corso in questa chat. Attendi prima di riprovare.")
+    s.occupate.add(dati.chat)
+    try:
+        return await assistente.rispondi(s, ADMIN, dati)
+    finally:
+        s.occupate.discard(dati.chat)
+
+
+class Conversazione(BaseModel):
+    chat: str = ""
+    titolo: str = ""
+
+
+@app.post("/conversazioni")
+async def conversazioni(dati: Conversazione):
+    db = app.state.servizi.archivio
+    utente = assistente.profilo(ADMIN)
+    if dati.chat:
+        dialogo = dialoghi_ai.Dialogo(db, utente, dati.chat)
+        dialogo.rinomina(dati.titolo)
+        return dialogo.situazione()
+    ident = dialoghi_ai.nuova(db, utente)
+    return {"chat": ident, "conversazioni": dialoghi_ai.elenco(db, utente)}
+
+
+@app.get("/cronologia")
+async def cronologia(chat: str, prima: int):
+    d = dialoghi_ai.Dialogo(app.state.servizi.archivio, assistente.profilo(ADMIN), chat)
+    return {"cronologia": d.leggi(prima)}
 
 
 @app.post("/chiavi")
