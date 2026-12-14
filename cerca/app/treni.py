@@ -1,0 +1,111 @@
+"""Orari e andamento da ViaggiaTreno. Ogni corsa si identifica per fermate, data e ora locale."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from .rete import ErroreServizio
+
+ROMA = ZoneInfo("Europe/Rome")
+BASE = "https://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/"
+GIORNI = "Mon Tue Wed Thu Fri Sat Sun".split()
+MESI = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+
+async def leggi(client, percorso):
+    # ViaggiaTreno rimanda alcune letture pubbliche a HTTP. Non seguire altri host,
+    # percorsi o redirect e non trasmettere mai chiavi o argomenti ntfy al sito.
+    url = BASE + percorso
+    r = await client.get(url, timeout=9, follow_redirects=False)
+    if r.is_redirect and r.headers.get("location") == url.replace("https://", "http://", 1):
+        r = await client.get(r.headers["location"], timeout=9, follow_redirects=False)
+    r.raise_for_status()
+    return r
+
+
+async def stazione(client, nome):
+    nome = " ".join(nome.upper().split())
+    if not re.fullmatch(r"[\wÀ-Ü .’'-]{2,65}", nome) or ".." in nome:
+        raise ErroreServizio("Indica il nome della stazione come sul tabellone.")
+    r = await leggi(client, "autocompletaStazione/" + quote(nome))
+    scelte = {}
+    for riga in r.text.splitlines():
+        etichetta, _, codice = riga.partition("|")
+        if re.fullmatch(r"S\d{5}", codice.strip()):
+            scelte[etichetta.strip().upper()] = codice.strip()
+    for candidata in (nome, nome + " CENTRALE"):
+        if candidata in scelte:
+            return candidata, scelte[candidata]
+    if len(scelte) == 1:
+        return next(iter(scelte.items()))
+    if scelte:
+        raise ErroreServizio("Quale stazione intendi? Specifica " + " o ".join(list(scelte)[:5]) + ".")
+    raise ErroreServizio(f"Stazione {nome} non trovata su ViaggiaTreno. Controlla il nome.")
+
+
+async def partenze(client, codice, quando):
+    # Il tabellone usa il formato di Date.toString(), con nomi inglesi anche sui server italiani.
+    data = f"{GIORNI[quando.weekday()]} {MESI[quando.month - 1]} {quando:%d %Y %H:%M:00 GMT%z}"
+    r = await leggi(client, "partenze/" + codice + "/" + quote(data, safe=":+"))
+    return r.json() if r.content.strip() else []
+
+
+async def dettagli(client, riga):
+    origine, numero = riga["codOrigine"], str(riga["numeroTreno"])
+    giorno = str(riga["dataPartenzaTreno"])
+    if not re.fullmatch(r"S\d{5}/\d{1,6}/\d{13}", f"{origine}/{numero}/{giorno}"):
+        raise ValueError("Identificativo treno non valido")
+    r = await leggi(client, f"andamentoTreno/{origine}/{numero}/{giorno}")
+    return r.json() if r.content.strip() else {}
+
+
+def avviso(riga, corsa, partenza, soglia):
+    """Una risposta mancante non equivale a soppressione o puntualità."""
+    if corsa.get("tipoTreno") == "ST" or riga.get("tipoTreno") == "ST":
+        return ["treno soppresso"]
+    if partenza.get("actualFermataType") == 3:
+        return ["fermata di partenza soppressa"]
+    eventi = []
+    ritardo = partenza.get("ritardoPartenza") if partenza.get("partenzaReale") else riga.get("ritardo")
+    if ritardo is None:
+        ritardo = corsa.get("ritardo")
+    if isinstance(ritardo, (int, float)) and ritardo >= soglia:
+        eventi.append(f"ritardo di {ritardo} min")
+    prima, adesso = (riga.get(k) or partenza.get(k) for k in (
+        "binarioProgrammatoPartenzaDescrizione", "binarioEffettivoPartenzaDescrizione"))
+    if prima and adesso and prima != adesso:
+        eventi.append(f"binario cambiato da {prima} a {adesso}")
+    return eventi
+
+
+async def controlla(client, regola, quando):
+    righe = await partenze(client, regola["origine"], quando)
+    for riga in righe:
+        if riga.get("compOrarioPartenza") != regola["ora"] or not riga.get("orarioPartenza"):
+            continue
+        if datetime.fromtimestamp(riga["orarioPartenza"] / 1000, ROMA).date() != quando.date():
+            continue
+        # Anche un treno con un capolinea diverso può servire la tratta.
+        diretta = riga.get("destinazione", "").upper() == regola["a"]
+        try:
+            corsa = await dettagli(client, riga)
+        except (httpx.HTTPError, ValueError):
+            if not diretta:
+                raise
+            corsa = {}
+        fermate = corsa.get("fermate") or []
+        partenza = next((f for f in fermate if f.get("id") == regola["origine"]), {})
+        arrivo = next((f for f in fermate if f.get("id") == regola["destinazione"]), {})
+        if not diretta and (not arrivo or not partenza or fermate.index(arrivo) <= fermate.index(partenza)):
+            continue
+        eventi = avviso(riga, corsa, partenza, regola["soglia"])
+        if arrivo.get("actualFermataType") == 3:
+            eventi.append("fermata di arrivo soppressa")
+        titolo = f"{riga['numeroTreno']} · {regola['da']} → {regola['a']} delle {regola['ora']}"
+        return titolo, ", ".join(eventi)
+    return "", ""

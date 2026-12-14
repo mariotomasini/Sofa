@@ -22,7 +22,7 @@ async function richiesta(percorso, dati) {
 function sezione(id) {
   document.querySelectorAll("section").forEach(s => s.hidden = s.id !== id);
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sezione === id)));
-  $("modelli").hidden = !["chat", "codice"].includes(id);
+  $("modelli").hidden = !["chat", "codice", "pc"].includes(id);
   $("esito").textContent = "";
   $("dialogo").scrollTop = $("dialogo").scrollHeight;
 }
@@ -84,33 +84,51 @@ function approva(invii) {
     "? I dati usciranno dal PC. Possono applicarsi costi API.");
 }
 
-async function invia(testo, conferma = "", provider = "locale") {
+async function invia(testo, conferma = "", provider = "locale", progetta = false, attiva = false) {
   if (attesa || (!testo && !conferma)) return;
+  $("progetta").disabled = true;
   sezione("chat");
   attesa = true;
   $("dialogo").querySelectorAll("button").forEach(b => b.remove());
   document.querySelectorAll("#chat button,[data-azione],[data-testo]").forEach(b => b.disabled = true);
-  riga(testo || "Confermo", "Tu");
+  riga(testo || (attiva ? "Crea e attiva in n8n" : "Confermo"), "Tu");
   const lavoro = riga("Attendi… La prima risposta AI può richiedere qualche minuto.", "Sofa");
   try {
-    const dati = await richiesta("api", {testo, conferma, provider});
+    const dati = await richiesta("api", {testo, conferma, provider, progetta, attiva});
     lavoro.remove();
     const voce = riga(dati.testo, dati.ai || "Sofa");
-    if (dati.conferma) {
-      const pulsante = document.createElement("button");
-      pulsante.textContent = "Conferma";
-      pulsante.onclick = () => invia("", dati.conferma);
-      voce.append(pulsante);
-      $("dialogo").scrollTop = $("dialogo").scrollHeight;
+    function azione(etichetta, click) {
+      const b = document.createElement("button");
+      b.textContent = etichetta;
+      b.onclick = click;
+      voce.append(b);
     }
+    if (dati.progetto) {
+      $("piano").value = testo;
+      azione("Modifica richiesta", () => { sezione("pc"); $("piano").focus(); });
+      if (dati.conferma) azione("Salva bozza", () => invia("", dati.conferma));
+      if (dati.attivabile) azione("Crea e attiva in n8n", () => invia("", dati.conferma, "locale", false, true));
+    } else if (dati.conferma) {
+      azione("Conferma", () => invia("", dati.conferma));
+    }
+    const dialogo = $("dialogo");
+    dialogo.scrollTop = dati.progetto
+      ? dialogo.scrollTop + voce.getBoundingClientRect().top - dialogo.getBoundingClientRect().top - 8
+      : dialogo.scrollHeight;
   } catch (e) {
     lavoro.remove();
     riga(e.message, "Sofa");
   } finally {
     attesa = false;
+    $("progetta").disabled = false;
     document.querySelectorAll("#chat button,[data-azione],[data-testo]").forEach(b => b.disabled = false);
   }
 }
+$("progetta").onclick = () => {
+  const testo = $("piano").value.trim();
+  if (!testo) { $("piano").focus(); return; }
+  if (!attesa && approva("la richiesta di automazione")) invia(testo, "", $("provider").value, true);
+};
 $("scrivi").onsubmit = e => {
   e.preventDefault();
   if (attesa || !approva("il messaggio")) return;

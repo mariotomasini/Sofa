@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from . import assistente
+from . import assistente, flussi_ai
 from . import collegamenti_ai as api
 from .db import Archivio
 from .rete import ErroreServizio
@@ -25,7 +25,8 @@ ADMIN = {"id": "pannello"}
 
 @asynccontextmanager
 async def ciclo(app):
-    config = SimpleNamespace(ai=os.getenv("WITH_AI") == "si", n8n=os.getenv("WITH_N8N") == "si",
+    config = SimpleNamespace(ntfy=os.getenv("NOTIFICHE_ATTIVE") == "si",
+                             ai=os.getenv("WITH_AI") == "si", n8n=os.getenv("WITH_N8N") == "si",
                              cartella_dati=Path("/dati"), cartella_richieste=Path("/richieste"))
     async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
         app.state.servizi = SimpleNamespace(config=config, interno=os.getenv("SOFA_INTERNO", ""), proposta=None,
@@ -38,6 +39,16 @@ app = FastAPI(lifespan=ciclo, openapi_url=None)
 
 @app.middleware("http")
 async def accesso(request: Request, call_next):
+    if request.url.path == "/evento" and request.method == "POST" and "X-Sofa-Interno" not in request.headers:
+        # Solo callback interni di n8n. Il proxy del Pannello aggiunge sempre X-Sofa-Interno.
+        s = app.state.servizi
+        try:
+            esito = await flussi_ai.evento(s, request.headers.get("X-Sofa-Evento", ""), assistente.indirizzi(s.config))
+        except ErroreServizio as exc:
+            return JSONResponse({"errore": exc.cosa}, status_code=503)
+        if esito is None:
+            return JSONResponse({}, status_code=403)
+        return JSONResponse(esito)
     segreto = app.state.servizi.interno
     if not segreto or not secrets.compare_digest(request.headers.get("X-Sofa-Interno", "").encode(), segreto.encode()):
         return JSONResponse({"errore": "Accedi dal Pannello."}, status_code=403)

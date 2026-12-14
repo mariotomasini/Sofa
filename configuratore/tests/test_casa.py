@@ -370,7 +370,9 @@ def test_chat_opzionale(cartella):
     compose, _, pannello = _genera(cartella)
     assert "letta" not in compose["services"] and "ollama" not in compose["services"]
     assert "/assistente/" in pannello
-    compose, _, _ = _genera(cartella, "WITH_AI=si\nWITH_N8N=si\n")
+    assert compose["services"]["assistente"]["environment"]["NOTIFICHE_ATTIVE"] == "no"
+    compose, _, _ = _genera(cartella, "WITH_AI=si\nWITH_N8N=si\nNTFY_TOPIC=esempio-sofa-notifiche\n")
+    assert compose["services"]["assistente"]["environment"]["NOTIFICHE_ATTIVE"] == "si"
     servizi = compose["services"]
     assert "N8N_TOKEN" not in servizi["cerca"]["environment"]
     assert "assistente_chiavi:/chiavi" in servizi["assistente"]["volumes"]

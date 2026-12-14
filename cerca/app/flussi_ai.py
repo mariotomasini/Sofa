@@ -1,0 +1,271 @@
+"""L'AI progetta uno o più rami. Solo il compilatore costruisce nodi, indirizzi e credenziali n8n."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+import secrets
+import shutil
+import time
+from datetime import datetime, timedelta
+
+import httpx
+
+from . import collegamenti_ai as api
+from . import treni
+from .rete import ErroreServizio
+
+ISTRUZIONI = """Traduci la richiesta in SOLO codice JSON valido, senza markdown, per un workflow n8n.
+Formato {"regole":[...]} con 1-6 regole. Puoi combinare:
+{"tipo":"treno","da":"stazione di salita","a":"stazione di discesa","ora":"HH:MM","giorni":[1,2,3,4,5],"soglia":6}
+{"tipo":"promemoria","testo":"testo notifica","ora":"HH:MM","giorni":[1,2,3,4,5,6,7]}
+{"tipo":"servizio","servizio":"jellyfin","ogni":15,"giorni":[1,2,3,4,5,6,7]}
+{"tipo":"disco","soglia":10,"ogni":30,"giorni":[1,2,3,4,5,6,7]}
+Giorni ISO: lunedì 1, domenica 7. Usa lun-ven per i treni e tutti i giorni per il resto se non indicato.
+Per i treni diretti crea una regola per ciascuna direzione e orario. Usa i nomi delle stazioni, mai codici.
+La soglia treno è il minimo ritardo in minuti incluso, default 6. Sempre anche cancellazioni e cambio binario.
+Servizio non raggiungibile: SERVIZI. Disco: sotto soglia in GiB. Frequenza ogni 5,10,15,20,30,60 minuti.
+Ogni regola invia una notifica ntfy. Non inventare dati. Se mancano dati necessari, la richiesta è fuori
+da queste capacità o richiede azioni diverse, restituisci {"domanda":"chiarimento o limite in italiano"}.
+Richiesta: """
+ERRORE = "Il piano AI non è valido. Indica tipo di controllo, giorni e orari e riprova."
+NOMI = "lun mar mer gio ven sab dom".split()
+
+
+def testo(d, campo, limite):
+    valore = d.get(campo)
+    if not isinstance(valore, str) or not 1 <= len(valore.strip()) <= limite or not valore.isprintable():
+        raise ErroreServizio(ERRORE)
+    return valore.strip()
+
+
+def numero(d, campo, ammessi):
+    valore = d.get(campo)
+    if type(valore) is not int or valore not in ammessi:
+        raise ErroreServizio(ERRORE)
+    return valore
+
+
+async def valida(client, d, servizi):
+    if not isinstance(d, dict):
+        raise ErroreServizio(ERRORE)
+    tipo = testo(d, "tipo", 12)
+    giorni = d.get("giorni")
+    if not isinstance(giorni, list) or not giorni or any(type(g) is not int or g not in range(1, 8) for g in giorni):
+        raise ErroreServizio(ERRORE)
+    r = {"tipo": tipo, "giorni": sorted(set(giorni))}
+    if tipo in ("promemoria", "treno"):
+        ora = testo(d, "ora", 5)
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", ora):
+            raise ErroreServizio(ERRORE)
+        r["ora"] = ora
+    else:
+        r["ogni"] = numero(d, "ogni", [5, 10, 15, 20, 30, 60])
+    if tipo == "treno":
+        r["soglia"] = numero(d, "soglia", range(1, 181))
+        r["da"], r["origine"] = await treni.stazione(client, testo(d, "da", 65))
+        r["a"], r["destinazione"] = await treni.stazione(client, testo(d, "a", 65))
+        if r["origine"] == r["destinazione"]:
+            raise ErroreServizio("Partenza e arrivo coincidono. Specifica entrambe le stazioni.")
+    elif tipo == "promemoria":
+        r["testo"] = testo(d, "testo", 250)
+    elif tipo == "disco":
+        r["soglia"] = numero(d, "soglia", range(1, 100001))
+    elif tipo == "servizio" and isinstance(d.get("servizio"), str) and d["servizio"] in servizi:
+        r["servizio"] = d["servizio"]
+    else:
+        raise ErroreServizio(ERRORE)
+    if set(d) != set(r) - {"origine", "destinazione"}:
+        raise ErroreServizio(ERRORE)
+    return r
+
+
+def descrizione(r):
+    giorni = ", ".join(NOMI[g-1] for g in r["giorni"])
+    if r["tipo"] == "treno":
+        cosa = (f"{r['da']} → {r['a']} alle {r['ora']}. ViaggiaTreno ogni 2 min da 40 min prima a 10 min dopo. "
+                f"Avviso da {r['soglia']} min di ritardo, soppressione o cambio binario.")
+    elif r["tipo"] == "promemoria":
+        cosa = f"Alle {r['ora']} ricorda «{r['testo']}»."
+    else:
+        cosa = (f"Disco dati sotto {r['soglia']} GiB" if r["tipo"] == "disco" else f"{r['servizio']} non disponibile")
+        cosa += f", ogni {r['ogni']} min."
+    return f"• {giorni} · {cosa}"
+
+
+async def pianifica(s, provider, richiesta, servizi):
+    if provider == "locale" and not s.config.ai:
+        raise ErroreServizio("Attiva Letta o seleziona un provider in Chat per progettare il flusso.")
+    prompt = ISTRUZIONI.replace("SERVIZI", ", ".join(servizi)) + richiesta
+    risultato = await api.genera(s.client, provider, prompt, secrets.token_hex(32), codice=True)
+    try:
+        piano = json.loads(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", risultato.strip()))
+    except ValueError:
+        raise ErroreServizio(ERRORE) from None
+    if isinstance(piano, dict) and piano.get("domanda"):
+        raise ErroreServizio(testo(piano, "domanda", 400))
+    if not isinstance(piano, dict) or set(piano) != {"regole"}:
+        raise ErroreServizio(ERRORE)
+    regole = piano["regole"]
+    if not isinstance(regole, list) or not 1 <= len(regole) <= 6:
+        raise ErroreServizio(ERRORE)
+    convalidate = []
+    for regola in regole:
+        r = await valida(s.client, regola, servizi)
+        if r not in convalidate:
+            convalidate.append(r)
+    return convalidate
+
+
+def orario(r):
+    giorni = ",".join(str(g % 7) for g in r["giorni"])
+    if r["tipo"] == "treno":
+        # Includi il giorno prima/dopo per le corse vicino a mezzanotte.
+        ora, minuti = map(int, r["ora"].split(":"))
+        ore = sorted({((ora * 60 + minuti + delta) // 60) % 24 for delta in range(-40, 11)})
+        return "0 */2 " + ",".join(map(str, ore)) + " * * *"
+    if r["tipo"] == "promemoria":
+        ora, minuti = map(int, r["ora"].split(":"))
+        return f"0 {minuti} {ora} * * {giorni}"
+    return f"0 {'0' if r['ogni'] == 60 else '*/' + str(r['ogni'])} * * * {giorni}"
+
+
+def compila(regole):
+    nodi, archi, permessi = [], {}, {}
+    for i, r in enumerate(regole, 1):
+        token = secrets.token_hex(32)
+        permessi[hashlib.sha256(token.encode()).hexdigest()] = r
+        titolo = f"{i} · {r['tipo']}"
+        passi = [
+            (titolo, "scheduleTrigger", 1.2, {"rule": {"interval": [
+                {"field": "cronExpression", "expression": orario(r)}]}}),
+            (f"Verifica {i}", "httpRequest", 4.2, {
+                "method": "POST", "url": "http://assistente:8000/evento", "sendHeaders": True,
+                "headerParameters": {"parameters": [{"name": "X-Sofa-Evento", "value": token}]},
+                "options": {"timeout": 35000}}),
+            (f"Avviso {i}", "if", 2.2, {"conditions": {
+                "options": {"caseSensitive": True, "typeValidation": "strict", "version": 2},
+                "conditions": [{"leftValue": "={{ $json.avviso }}", "rightValue": "",
+                                "operator": {"type": "string", "operation": "notEmpty", "singleValue": True}}],
+                "combinator": "and"}, "options": {}}),
+            (f"Notifica {i}", "httpRequest", 4.2, {
+                "method": "POST", "url": "={{ $env.NTFY_SERVER }}", "sendBody": True,
+                "specifyBody": "json", "jsonBody": "={{ {topic: $env.NTFY_TOPIC, title: 'Sofa', message: $json.avviso} }}",
+                "options": {"timeout": 12000}}),
+        ]
+        for j, (nome, tipo, versione, parametri) in enumerate(passi):
+            nodo = {"name": nome, "type": "n8n-nodes-base." + tipo, "typeVersion": versione,
+                    "position": [j * 260, i * 240], "parameters": parametri}
+            if j == 3:
+                nodo.update(retryOnFail=True, maxTries=3, waitBetweenTries=3000)
+            nodi.append(nodo)
+            if j:
+                archi[passi[j-1][0]] = {"main": [[{"node": nome, "type": "main", "index": 0}]]}
+    nome = "Sofa · " + " + ".join(r["tipo"] + " " + r.get("ora", r.get("servizio", "")) for r in regole)
+    return {"name": nome[:110], "nodes": nodi, "connections": archi,
+            "settings": {"executionOrder": "v1", "timezone": "Europe/Rome"}}, permessi
+
+
+async def crea(s, indirizzo, regole, attiva):
+    if attiva and not s.config.ntfy:
+        raise ErroreServizio("Prima di attivare il flusso imposta l’argomento ntfy in Impostazioni.")
+    flusso, permessi = compila(regole)
+    headers = {"X-N8N-API-KEY": api.credenziali("n8n")["chiave"]}
+    try:
+        r = await s.client.post(indirizzo, json=flusso, headers=headers, timeout=20)
+        r.raise_for_status()
+        creato = r.json()
+        ident = creato["id"]
+        if not isinstance(ident, str):
+            raise ValueError()
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", ident):
+            raise ValueError()
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        raise ErroreServizio("Creazione non confermata. Controlla i flussi e i permessi della chiave n8n.") from None
+    for digest, regola in permessi.items():
+        s.archivio.stato_scrivi("evento_" + digest, json.dumps(regola))
+    if not attiva:
+        return f"Bozza n8n {ident} salvata. Puoi provarla e pubblicarla da n8n."
+    versione = creato.get("versionId")
+    if not isinstance(versione, str) or not versione.strip():
+        return f"Bozza n8n {ident} salvata. Versione non verificabile, attivazione saltata."
+    try:
+        r = await s.client.post(f"{indirizzo}/{ident}/publish", headers=headers, json={"versionId": versione}, timeout=20)
+        r.raise_for_status()
+        pubblicato = r.json()
+        if isinstance(pubblicato, dict) and pubblicato.get("activeVersionId") == versione:
+            return f"Flusso n8n {ident} attivo. Puoi sospenderlo o controllare le esecuzioni da n8n."
+    except (httpx.HTTPError, ValueError):
+        pass
+    return f"Flusso {ident} salvato. Attivazione non confermata, controlla n8n prima di riprovare."
+
+
+def finestra(r, adesso):
+    """Il giorno scelto è quello di partenza, anche per gli avvisi della sera prima."""
+    if r["tipo"] == "treno":
+        for delta in (-1, 0, 1):
+            h, m = map(int, r["ora"].split(":"))
+            partenza = (adesso + timedelta(days=delta)).replace(hour=h, minute=m, second=0, microsecond=0)
+            if partenza.isoweekday() in r["giorni"] and -40 * 60 <= (adesso - partenza).total_seconds() < 11 * 60:
+                return partenza
+    elif adesso.isoweekday() in r["giorni"]:
+        if r["tipo"] != "promemoria" or adesso.strftime("%H:%M") == r["ora"]:
+            return adesso
+    return None
+
+
+async def valuta(s, r, quando, servizi):
+    if r["tipo"] == "treno":
+        titolo, evento = await treni.controlla(s.client, r, quando)
+        if not titolo:
+            return None, "Corsa non identificata sul tabellone"
+        return titolo + " · " + evento if evento else "", titolo
+    if r["tipo"] == "promemoria":
+        return r["testo"], "Promemoria"
+    if r["tipo"] == "disco":
+        libero = shutil.disk_usage(s.config.cartella_dati).free / 1024**3
+        return (f"Disco dati sotto {r['soglia']} GiB liberi" if libero < r["soglia"] else ""), f"{libero:.1f} GiB"
+    nome = r["servizio"]
+    if nome in servizi:
+        try:
+            risposta = await s.client.get(servizi[nome], timeout=6)
+            if risposta.status_code < 400:
+                return "", f"{nome} risponde"
+        except httpx.HTTPError:
+            pass
+    return f"{nome} non disponibile", "Controllo servizi"
+
+
+async def evento(s, token, servizi, adesso=None):
+    """Un token abilita la sola verifica salvata, mai comandi o URL forniti dal chiamante."""
+    if not s.config.n8n or not re.fullmatch(r"[a-f0-9]{64}", token):
+        return None
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    db = s.archivio
+    dati = db.stato_leggi("evento_" + digest)
+    if not dati:
+        return None
+    r = json.loads(dati)
+    quando = finestra(r, adesso or datetime.now(treni.ROMA))
+    if not quando:
+        return {"avviso": "", "stato": "Fuori orario"}
+    chiave = "ultimo_evento_" + digest
+    adesso_ts = time.time()
+    prima = json.loads(db.stato_leggi(chiave) or "{}")
+    if adesso_ts - prima.get("controllo", 0) < 55:
+        return {"avviso": "", "stato": "Già verificato"}
+    prima["controllo"] = adesso_ts
+    db.stato_scrivi(chiave, json.dumps(prima))
+    try:
+        avviso, stato = await asyncio.wait_for(valuta(s, r, quando, servizi), 28)
+    except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+        raise ErroreServizio("Dati non disponibili. Ritento alla prossima esecuzione.") from exc
+    if avviso is None:
+        return {"avviso": "", "stato": stato}
+    impronta = [quando.date().isoformat(), avviso]
+    invia = prima.get("evento") != impronta
+    prima["evento"] = impronta
+    db.stato_scrivi(chiave, json.dumps(prima))
+    return {"avviso": avviso if invia else "", "stato": stato}

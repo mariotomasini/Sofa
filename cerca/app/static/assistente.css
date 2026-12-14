@@ -50,3 +50,5 @@ h2 { margin:6px 0 0; font-size:1.2rem; }
   #dialogo { height:clamp(180px,calc(100dvh - 465px),420px); }
   #scelte { gap:4px; }
 }
+#piano { font: inherit; resize: vertical; }
+#dialogo button:not(:last-child) { background:var(--rialzo-2); color:var(--testo); }

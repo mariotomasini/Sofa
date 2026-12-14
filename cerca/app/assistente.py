@@ -15,7 +15,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from . import collegamenti_ai as api
-from . import riavvii
+from . import flussi_ai, riavvii
 from .rete import ErroreServizio
 
 N8N = "http://n8n:5678/api/v1/workflows"
@@ -27,6 +27,8 @@ class Messaggio(BaseModel):
     provider: str = Field(default="locale", max_length=30)
     testo: str = Field(default="", max_length=1200)
     conferma: str = Field(default="", max_length=64)
+    progetta: bool = False
+    attiva: bool = False
 
 
 def flusso(servizio: str, minuti: int) -> dict:
@@ -121,6 +123,18 @@ async def stato(s, utente) -> dict:
     return {"motore": motore, "cronologia": json.loads(s.archivio.stato_leggi("chat_" + profilo(utente)) or "[]")}
 
 
+def richiesta_flusso(comando: str) -> bool:
+    if re.fullmatch(r"crea in n8n un controllo (jellyfin|cerca) ogni (5|10|15|30) minuti", comando):
+        return False  # comandi rapidi disponibili anche senza AI
+    if comando in ("attiva n8n", "disattiva n8n", "riavvia n8n") or comando.startswith("ricorda "):
+        return False
+    if re.search(r"\b(treno|treni|trenitalia)\b", comando) and re.search(
+            r"avvis|monitor|controll|notific|automat|n8n", comando):
+        return True
+    return bool(re.search(r"\b(n8n|workflow|automazione|flusso)\b", comando)
+                and re.search(r"crea|imposta|configura|progetta|aggiungi|automatizza", comando))
+
+
 async def rispondi(s, utente, dati: Messaggio) -> dict:
     uid = profilo(utente)
     db = s.archivio
@@ -153,12 +167,29 @@ async def rispondi(s, utente, dati: Messaggio) -> dict:
                 raise ErroreServizio("Modifica non confermata. Controlla Impostazioni.")
             esito = ("Richiesta salvata. Controlla l’avanzamento in Impostazioni e ricarica la pagina."
                      if r.json()["modificato"] else "Il modulo era già configurato così.")
+        elif azione[0] == "progetto":
+            verifica_n8n(s.config)
+            testo = "Crea e attiva in n8n" if dati.attiva else "Salva bozza in n8n"
+            esito = await flussi_ai.crea(s, N8N, azione[1], dati.attiva)
         elif azione[0] == "n8n":
             esito = await automazioni(s, flusso(*azione[1:]))
         else:
             raise ErroreServizio("Servizio non disponibile.")
     elif not comando:
         raise ErroreServizio("Scrivi un messaggio.")
+    elif dati.progetta or richiesta_flusso(comando):
+        regole = await flussi_ai.pianifica(s, dati.provider, testo, indirizzi(s.config))
+        dettagli = "\n".join(flussi_ai.descrizione(r) for r in regole)
+        piano = "Piano n8n · ora italiana · notifiche tramite ntfy\n" + dettagli
+        if not s.config.n8n or not api.credenziali("n8n"):
+            esito = piano + "\nAnteprima. Attiva n8n e collegalo in Chiavi, poi ripeti la richiesta."
+        else:
+            if not s.config.ntfy:
+                piano += "\nManca l’argomento ntfy in Impostazioni. Puoi salvare solo la bozza."
+            esito = proponi(["progetto", regole], piano)
+            risposta["attivabile"] = s.config.ntfy
+        risposta["progetto"] = True
+        risposta["ai"] = "Letta · Qwen" if dati.provider == "locale" else dati.provider
     elif comando in ("terminale", "uptime", "free -h", "df -h /", "uname -sr", "docker compose ps"):
         cartella = s.config.cartella_richieste
         (cartella / "diagnosi-pc").touch()

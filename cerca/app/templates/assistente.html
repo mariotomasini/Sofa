@@ -36,6 +36,11 @@
     <small>Conversazioni e appunti sono salvati sul PC e nei backup. Evita password e chiavi API. Le risposte AI possono contenere errori.</small>
   </section>
   <section id="pc" hidden>
+    <h2>Progetta un flusso con l’AI</h2>
+    <p>Descrivi quando e come vuoi essere avvisato. Puoi combinare treni diretti, promemoria, spazio su disco e disponibilità dei servizi. Rivedi il piano prima di salvarlo o attivarlo.</p>
+    <label for="piano">Descrivi il flusso per il modello selezionato</label>
+    <textarea id="piano" rows="4" maxlength="1200" placeholder="Dal lunedì al venerdì controlla il treno da … a … delle … e il ritorno alle … . Avvisami con ntfy per ritardi oltre 5 minuti."></textarea>
+    <div><button id="progetta" class="primario">Mostra il piano in chat</button></div>
     <h2>Diagnosi e terminale</h2>
     <p>Il PC esegue un gruppo fisso di comandi Linux entro un minuto. Include uptime, memoria, spazio, kernel e stato dei container.</p>
     <div><button data-testo="Terminale">Esegui diagnosi</button> <button data-testo="Esito terminale">Esito terminale</button> <button data-testo="Controlla i servizi">Controlla servizi</button></div>
@@ -44,7 +49,7 @@
       <button data-azione="Attiva">Attiva</button> <button data-azione="Disattiva">Disattiva</button></div>
     <div><select id="servizio" aria-label="Servizio"></select> <button data-azione="Riavvia">Riavvia</button></div>
     <h2>Automazioni <a id="link-n8n" href="/n8n" target="_blank" rel="noopener">Apri n8n</a></h2>
-    <p>Al primo accesso crea il proprietario di n8n. Genera la chiave in Settings → n8n API e aggiungila in Chiavi. Le bozze restano inattive fino alla pubblicazione in n8n.</p>
+    <p>Al primo accesso crea il proprietario di n8n. Genera la chiave in Settings → n8n API e aggiungila in Chiavi. Per gli avvisi configura anche ntfy in Impostazioni. I comandi rapidi qui sotto salvano solo bozze.</p>
     <div><button data-testo="Flussi n8n">Elenca flussi</button>
       <button data-testo="Crea in n8n un controllo Jellyfin ogni 15 minuti">Controllo Jellyfin</button>
       <button data-testo="Crea in n8n un controllo Cerca ogni 30 minuti">Controllo Cerca</button></div>

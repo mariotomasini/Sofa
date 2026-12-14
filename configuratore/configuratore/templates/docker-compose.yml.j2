@@ -890,6 +890,7 @@ services:
 {%- endif %}
     environment:
       SOFA_INTERNO: "{{ chiave_assistente }}"
+      NOTIFICHE_ATTIVE: "{{ 'si' if NTFY_TOPIC else 'no' }}"
       WITH_AI: "{{ 'si' if ai else 'no' }}"
       WITH_N8N: "{{ 'si' if n8n else 'no' }}"
     volumes:

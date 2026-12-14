@@ -758,6 +758,27 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
   l’utente proprietario, poi aggiungi in **Chiavi** la chiave generata in **Settings → n8n API**.
   Puoi elencare i flussi e creare bozze per controllare Jellyfin o Cerca ogni 5, 10, 15 o 30 minuti.
   Provale e pubblicale da n8n. Il risultato del controllo compare nelle esecuzioni.
+- **Progetta un flusso con l’AI.** In **Assistente → PC e n8n** scegli Letta con Qwen o un provider
+  collegato. Scrivi per esempio «Ogni lunedì alle 8 ricordami di fare il backup e controlla ogni 30 minuti
+  se restano meno di 10 GiB liberi». Premi **Mostra il piano in chat**. Il modello interpreta la richiesta
+  e Sofa verifica fino a sei regole per flusso. Puoi combinare promemoria, spazio sul disco dati,
+  disponibilità dei servizi e treni diretti. Sofa costruisce i nodi da queste regole, senza eseguire codice
+  o contattare indirizzi scelti dal modello. I controlli programmati funzionano anche a modello spento.
+  - Verifica giorni, orari italiani e soglie. Con **Modifica richiesta** puoi correggere il testo
+    e generare un nuovo piano. L’anteprima funziona anche prima di collegare n8n. Solo **Salva bozza**
+    o **Crea e attiva in n8n** inviano il flusso a n8n. La conferma vale una volta per due minuti.
+    La chiave n8n deve consentire la creazione e, per pubblicare, l’attivazione. Per elencare i flussi
+    serve il permesso di lettura. Puoi sospendere il flusso da n8n.
+  - Per attivare gli avvisi, configura un argomento ntfy riservato in **Impostazioni** e iscriviti
+    dal telefono. Il server ntfy riceve il testo degli avvisi. Proteggi anche l’accesso a n8n,
+    che conserva le esecuzioni e il token di ciascun controllo. Le regole sono nel volume
+    `assistente_dati` e richiedono il servizio Assistente in funzione.
+  - Per i treni indica stazioni e orari di partenza, anche per il ritorno. In assenza di indicazioni
+    il modello usa lunedì–venerdì e un ritardo minimo di 6 minuti. Sofa cerca le stazioni su ViaggiaTreno
+    già durante l’anteprima. Controlla la corsa ogni due minuti da 40 minuti prima a 10 minuti dopo
+    la partenza e segnala anche soppressioni e cambi di binario dichiarati. Un treno assente dal
+    tabellone non genera un avviso di soppressione. La disponibilità dei dati non è garantita.
+    ViaggiaTreno può reindirizzare le letture pubbliche a HTTP in chiaro sullo stesso sito.
 - **Chiavi.** Puoi aggiungere OpenAI, DeepSeek, OpenRouter, Groq o Gemini e cambiare il modello suggerito.
   OpenRouter offre anche `openrouter/free`. Verifica sempre disponibilità, quote e prezzi. Se scegli un
   provider esterno, dopo conferma riceve il singolo messaggio oppure il file con percorso e richiesta di
