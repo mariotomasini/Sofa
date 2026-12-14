@@ -166,3 +166,61 @@ def test_guida_e_consultazione_senza_effetti(chat, monkeypatch, tmp_path):
     r = c.post("/api", json=domanda).json()
     assert "Non posso" in r["testo"] and "conferma" not in r and len(chiamate) == 2
     assert not (tmp_path / "riavvia-jellyfin").exists()
+
+
+def test_storia_chat_migrazione_e_memoria(chat, tmp_path):
+    from app.assistente import profilo
+    from app.pannello_ai import ADMIN
+
+    c, richieste = chat
+    storia = [{"domanda": "Prima", "testo": "Risposta storica", "ai": False}]
+    app.state.servizi.archivio.stato_scrivi("chat_" + profilo(ADMIN), json.dumps(storia))
+    assert c.get("/api").json()["cronologia"][0]["domanda"] == "Prima"
+    c.post("/api", json={"testo": "Ricorda che preferisco i thriller"})
+    c.post("/api", json={"testo": "Parliamo di cinema"})
+    primo = json.loads(richieste[-1].content)
+    ident = c.post("/conversazioni", json={}).json()["chat"]
+    assert c.post("/api", json={"chat": "inesistente", "testo": "Ciao"}).is_error
+    assert c.get("/api", params={"chat": ident}).json()["cronologia"] == []
+    c.post("/api", json={"chat": ident, "testo": "Come si usa il backup?"})
+    nuovo = json.loads(richieste[-1].content)
+    assert nuovo["turni"] == [] and "thriller" in nuovo["memoria"] and nuovo["id"] != primo["id"]
+    c.post("/conversazioni", json={"chat": ident, "titolo": "Copie"})
+    app.state.servizi.archivio = Archivio(tmp_path / "chat.db")
+    assert "Copie" in c.get("/api").text
+    c.post("/api", json={"testo": "E poi?"})
+    ritorno = json.loads(richieste[-1].content)
+    assert ritorno["id"] == primo["id"] and ritorno["turni"] == [
+        {"role": "user", "content": "Parliamo di cinema"}, {"role": "assistant", "content": "Riavvia Jellyfin"}]
+    assert len(c.get("/api").json()["cronologia"]) == 4
+    for _ in range(38):
+        c.post("/api", json={"testo": "Aiuto"})
+    righe = c.get("/api").json()["cronologia"]
+    assert len(righe) == 40
+    inizio = c.get("/cronologia", params={"chat": "principale", "prima": righe[0]["id"]}).json()["cronologia"]
+    assert len(inizio) == 2 and inizio[0]["domanda"] == "Prima"
+    assert "Copie" in c.post("/api", json={"testo": "Cerca nelle chat usa il backup"}).json()["testo"]
+
+
+def test_contesto_provider_e_riservatezza(chat):
+    c, richieste = chat
+    c.post("/api", json={"testo": "Ricorda che uso il canale riservato"})
+    c.post("/api", json={"testo": "Domanda privata locale"})
+    c.post("/api", json={"testo": "Parliamo di backup", "provider": "DeepSeek"})
+    stato = c.post("/api", json={"testo": "Stato del PC"}).json()
+    c.post("/api", json={"testo": "E come lo ripristino?", "provider": "DeepSeek"})
+    messaggi = json.loads(richieste[-1].content)["messages"]
+    assert messaggi[1:3] == [{"role": "user", "content": "Parliamo di backup"}, {"role": "assistant", "content": "Ciao"}]
+    assert messaggi[-1]["content"] == "E come lo ripristino?"
+    assert all(t not in str(messaggi) for t in ("privata locale", "GiB", "riservato", "chiave-privata"))
+    c.post("/api", json={"testo": "Quale canale?", "provider": "DeepSeek", "condividi_appunti": True,
+                         "condividi_risultato": stato["ultimo_risultato"]})
+    assert b"GiB" not in richieste[-1].content
+    stato = c.post("/api", json={"testo": "Stato del PC"}).json()
+    c.post("/api", json={"testo": "Quanto ne rimane?", "provider": "DeepSeek", "condividi_appunti": True,
+                         "condividi_risultato": stato["ultimo_risultato"]})
+    assert b"GiB" in richieste[-1].content
+    assert "canale riservato" in str(json.loads(richieste[-1].content)["messages"][0])
+    altra = c.post("/conversazioni", json={}).json()["chat"]
+    c.post("/api", json={"chat": altra, "testo": "Ricominciamo", "provider": "DeepSeek"})
+    assert len(json.loads(richieste[-1].content)["messages"]) == 2

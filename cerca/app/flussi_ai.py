@@ -106,7 +106,7 @@ async def valida(client, d, servizi, archivio=None):
     return r
 
 
-def descrizione(r):
+def descrizione(r, privato=False):
     giorni = ", ".join(NOMI[g-1] for g in r["giorni"])
     if r["tipo"] == "treno":
         fonte = "RFI" if any(r[k].startswith("RFI:") for k in ("origine", "destinazione")) else "ViaggiaTreno o RFI"
@@ -120,7 +120,8 @@ def descrizione(r):
     elif r["tipo"] == "api":
         quando = f"Alle {r['ora']}" if "ora" in r else f"Ogni {r['ogni']} min"
         atteso = json.dumps(r["valore"], ensure_ascii=False)
-        cosa = (f"{quando} leggi con GET {r['url']}\n"
+        url = "una fonte JSON" if privato else r["url"]
+        cosa = (f"{quando} leggi con GET {url}\n"
                 f"Se {r['campo']} {r['operatore']} {atteso}, invia «{r['testo']}».")
     elif r["tipo"] == "promemoria":
         cosa = f"Alle {r['ora']} ricorda «{r['testo']}»."
@@ -152,18 +153,36 @@ async def piano_locale(client, prompt):
     except httpx.TimeoutException:
         raise ErroreServizio("Qwen non ha completato il piano in tempo. Prova con un solo controllo.") from None
     except httpx.HTTPError:
-        raise ErroreServizio("Letta e Ollama non rispondono. Apri PC e n8n e premi Controlla servizi.") from None
+        raise ErroreServizio("Letta e Ollama non rispondono. Scrivi «Controlla i servizi».") from None
     except (ValueError, TypeError, KeyError):
         raise ErroreServizio("Risposta di Qwen incompleta. Prova con un solo controllo.") from None
 
 
-async def pianifica(s, provider, richiesta, servizi):
+def istruzioni_piano(servizi, lavoro, richiesta):
+    schema = ISTRUZIONI.replace("SERVIZI", ", ".join(servizi))
+    if not lavoro.get("scambi"):
+        return schema + richiesta
+    introduzione = ("Continua la stessa automazione n8n. Interpreta l’ultimo messaggio come risposta o modifica. "
+                    "Conserva i dettagli e le regole non modificati. Restituisci sempre il piano completo.\n")
+    scambi = lavoro["scambi"]
+    righe = [f"Utente: {u}\nSofa: {a}" for u, a in scambi]
+    fine = "\nUltimo messaggio dell’utente: " + richiesta
+    spazio = 5350 - len(schema + introduzione + fine)
+    # Proteggi la richiesta iniziale e l'ultima domanda anche in caso di una conversazione lunga.
+    while len(righe) > 2 and len("\n".join(righe)) > spazio:
+        righe.pop(1)
+    if len("\n".join(righe)) > spazio:
+        raise ErroreServizio("Il piano è troppo lungo. Riassumi la richiesta in un nuovo progetto.")
+    return schema + introduzione + "\n".join(righe) + fine
+
+
+async def pianifica(s, provider, richiesta, servizi, lavoro):
     if provider == "locale" and not s.config.ai:
         raise ErroreServizio("Attiva Letta o seleziona un provider in Chat per progettare il flusso.")
-    prompt = ISTRUZIONI.replace("SERVIZI", ", ".join(servizi)) + richiesta
+    prompt = istruzioni_piano(servizi, lavoro, richiesta)
     modello = "Letta · Qwen" if provider == "locale" else provider
     try:
-        risultato = await api.genera(s.client, provider, prompt, secrets.token_hex(32), codice=True)
+        risultato = await api.genera(s.client, provider, prompt, lavoro["id"], codice=True)
     except api.LettaNonDisponibile:
         if provider != "locale":
             raise
@@ -174,9 +193,16 @@ async def pianifica(s, provider, richiesta, servizi):
     try:
         piano = json.loads(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", risultato.strip()))
     except ValueError:
-        raise ErroreServizio(ERRORE) from None
-    if isinstance(piano, dict) and piano.get("domanda"):
-        raise ErroreServizio(testo(piano, "domanda", 400))
+        if risultato.strip().endswith("?") and not risultato.strip().startswith(("{", "[")):
+            piano = {"domanda": " ".join(risultato.split())}
+        else:
+            raise ErroreServizio(ERRORE) from None
+    if isinstance(piano, dict) and set(piano) == {"domanda"}:
+        domanda = testo(piano, "domanda", 600)
+        lavoro["scambi"].append([richiesta, domanda])
+        lavoro["domanda"] = domanda
+        lavoro.pop("regole", None)
+        return None, modello
     if not isinstance(piano, dict) or set(piano) != {"regole"}:
         raise ErroreServizio(ERRORE)
     regole = piano["regole"]
@@ -187,6 +213,11 @@ async def pianifica(s, provider, richiesta, servizi):
         r = await valida(s.client, regola, servizi, s.archivio)
         if r not in convalidate:
             convalidate.append(r)
+    # Solo dati già prodotti dal modello. Coordinate e codici risolti localmente non escono dal PC.
+    bozza = json.dumps(piano, ensure_ascii=False, separators=(",", ":"))
+    lavoro["scambi"] = [[lavoro["scambi"][0][0] if lavoro["scambi"] else richiesta, "Piano precedente: " + bozza]]
+    lavoro["regole"] = convalidate
+    lavoro.pop("domanda", None)
     return convalidate, modello
 
 

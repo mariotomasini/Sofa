@@ -741,9 +741,14 @@ Non serve aprire nessuna porta sul router. mediabox risponde solo alla rete di c
 
 Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefinito è
 `http://mediabox.local:8081/assistente/`. Se il nome non risponde usa l’IP Tailscale del PC al posto di
-`mediabox.local`. Accedi con le credenziali del Pannello. La chat è condivisa da chi ha questo accesso.
+`mediabox.local`. Accedi con le credenziali del Pannello. Le chat sono condivise da chi ha questo accesso.
 
-- **Chat.** Premi **Attiva Letta** e conferma per installare Ollama, Qwen3 4B Instruct e Letta Code locale.
+- **Conversazioni.** Scrivi direttamente nella chat. Per esempio «Controlla Cerca» fa una verifica
+  immediata. «Avvisami se smette di rispondere» prepara un piano n8n. Dal menu a sinistra puoi aprire,
+  creare e rinominare le conversazioni. Sul telefono tocca il menu in alto a sinistra. Ogni chat
+  conserva il suo argomento, il piano in sospeso e la cronologia. Ritrovi gli scambi già disponibili
+  sotto **Chat precedente**. Scorri verso l’alto per caricare le pagine precedenti di 40 scambi.
+- **Modello locale.** Scrivi «Attiva Letta» e conferma per installare Ollama, Qwen3 4B Instruct e Letta Code locale.
   L’installazione richiede Internet, diversi GB di spazio e qualche minuto. Controlla l’avanzamento in
   **Impostazioni** e ricarica la pagina. Il primo avvio può essere lento. Su 8 GB controlla prima la RAM
   disponibile e spegni eventuali moduli pesanti. Se l’AI non parte puoi disattivarla anche da
@@ -759,20 +764,23 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
   corrispondenze. La presenza di una serie in catalogo da sola non garantisce che ci siano tutti gli episodi.
   Le richieste riconosciute localmente restano sul PC anche con un modello esterno selezionato. Per le
   altre domande, il modello può chiedere una lettura tra quelle ammesse. Sofa mostra i dati direttamente
-  in chat senza rimandarli al modello. Chi accede al Pannello può vedere questi risultati e la cronologia.
+  in chat. Qwen locale può usarli nelle risposte successive. Chi accede al Pannello può vedere questi risultati e la cronologia.
 - **Memoria.** Scrivi «Ricorda che preferisco i thriller» e poi «Cosa ricordi?». Gli appunti espliciti
-  (1.500 caratteri complessivi) sono forniti a Qwen insieme a una parte recente della conversazione di Letta.
-  Il Pannello mostra gli ultimi 20 scambi. Lo storico locale di Letta, le richieste di coding locale e
-  gli appunti possono rimanere nei volumi e nei backup. Evita segreti nei messaggi e nei file.
+  (1.500 caratteri complessivi) sono condivisi fra le chat e forniti a Qwen. Con «Cerca nelle chat»
+  seguito da parole chiave puoi ritrovare fino a cinque estratti fra gli ultimi 2.000 scambi.
+  Per le risposte libere Sofa usa fino a sei scambi recenti della chat con lo stesso provider, entro
+  il limite di spazio del modello. Conversazioni, appunti, piani e richieste di coding locale possono
+  rimanere nei volumi e nei backup. Evita segreti nei messaggi e nei file.
 - **PC e n8n.** Su Linux la diagnosi raccoglie kernel, uptime, RAM, spazio e stato dei container con il
-  controllo di ogni minuto. Premi **Esito terminale** per leggere il risultato. Sono ammessi solo comandi
+  controllo di ogni minuto. Scrivi «Esito terminale» per leggere il risultato. Sono ammessi solo comandi
   predefiniti. Riavvii e modifiche ai moduli Letta, n8n e Speedtest richiedono conferma. Per n8n crea subito
-  l’utente proprietario, poi aggiungi in **Chiavi** la chiave generata in **Settings → n8n API**.
-  Puoi elencare i flussi e creare bozze per controllare Jellyfin o Cerca ogni 5, 10, 15 o 30 minuti.
-  Provale e pubblicale da n8n. Il risultato del controllo compare nelle esecuzioni.
-- **Progetta un flusso con l’AI.** In **Assistente → PC e n8n** scegli Letta con Qwen o un provider
-  collegato. Scrivi per esempio «Ogni lunedì alle 8 ricordami di fare il backup e controlla ogni 30 minuti
-  se restano meno di 10 GiB liberi». Premi **Mostra il piano in chat**. Il modello interpreta la richiesta
+  l’utente proprietario, poi aggiungi in **Chiavi e modelli** la chiave generata in **Settings → n8n API**.
+  Scrivi «Elenca flussi n8n e cosa fanno», poi «E il secondo?». Sofa descrive le regole dei propri
+  flussi e i tipi di nodi abilitati negli altri, fino a 12 dettagli per volta. Controlla in n8n
+  collegamenti, parametri ed esecuzioni. Il comando «Crea in n8n un controllo Cerca ogni 15 minuti»
+  permette anche senza AI di salvare una bozza semplice. Vale per Jellyfin o Cerca ogni 5, 10, 15 o 30 minuti.
+- **Progetta un flusso con l’AI.** Scegli Qwen o un provider collegato e scrivi per esempio «Ogni lunedì alle 8 ricordami di fare il backup e controlla ogni 30 minuti
+  se restano meno di 10 GiB liberi». Rispondi alle eventuali domande in chat. Il modello interpreta la richiesta
   e Sofa verifica fino a sei regole per flusso. Puoi combinare promemoria, spazio sul disco dati,
   disponibilità dei servizi, treni diretti, pioggia e altre fonti pubbliche. Sofa costruisce i nodi da
   queste regole. I controlli programmati funzionano anche a modello spento.
@@ -797,8 +805,9 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
     Su RFI i cambi di binario si riferiscono al primo binario osservato durante il controllo.
     Le fermate intermedie devono essere identificabili sul tabellone. Una fermata assente o
     ambigua può impedire il riconoscimento della corsa.
-  - Verifica giorni, orari italiani e soglie. Con **Modifica richiesta** puoi correggere il testo
-    e generare un nuovo piano. L’anteprima funziona anche prima di collegare n8n. Solo **Salva bozza**
+  - Verifica giorni, orari italiani e soglie. Puoi correggere il piano scrivendo «Solo il lunedì»
+    o «Sposta alle 9». Scrivi «Rivedi piano» per rinnovare la conferma oppure «Annulla» per chiudere
+    la proposta. L’anteprima funziona anche prima di collegare n8n. Solo **Salva bozza**
     o **Crea e attiva in n8n** inviano il flusso a n8n. La conferma vale una volta per due minuti.
     La chiave n8n deve consentire la creazione e, per pubblicare, l’attivazione. Per elencare i flussi
     serve il permesso di lettura. Puoi sospendere il flusso da n8n.
@@ -812,11 +821,14 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
     la partenza e segnala anche soppressioni e cambi di binario dichiarati. Un treno assente dal
     tabellone non genera un avviso di soppressione. La disponibilità dei dati non è garantita.
     ViaggiaTreno può reindirizzare le letture pubbliche a HTTP in chiaro sullo stesso sito.
-- **Chiavi.** Puoi aggiungere OpenAI, DeepSeek, OpenRouter, Groq o Gemini e cambiare il modello suggerito.
+- **Chiavi e modelli.** Dal menu puoi aggiungere OpenAI, DeepSeek, OpenRouter, Groq o Gemini e cambiare il modello suggerito.
   OpenRouter offre anche `openrouter/free`. Verifica sempre disponibilità, quote e prezzi. Se scegli un
-  provider esterno, dopo conferma riceve la domanda con eventuali estratti della guida pubblica di Sofa,
-  la richiesta di automazione con le regole disponibili, oppure il file con percorso e richiesta di
-  coding. Le richieste esterne sono indipendenti dalla memoria di Letta. Le chiavi sono in file locali
+  provider esterno, dopo conferma può ricevere la domanda, gli scambi recenti con quel provider nella
+  stessa chat, estratti della guida, il tipo di consultazione locale, il nome del servizio appena
+  verificato, il contesto dell’automazione con le regole disponibili oppure il file con percorso e
+  richiesta di coding. Gli appunti vengono inclusi nelle domande libere solo se spunti la casella.
+  Puoi anche autorizzare l’invio della domanda e dell’esito dell’ultimo controllo locale per farlo
+  interpretare dal modello. Entrambe le scelte valgono per un singolo invio. Le chiavi sono in file locali
   con accesso limitato, leggibili dall’amministratore del sistema. Il volume `assistente_chiavi` è escluso
   dai backup. Reinseriscile se cambi PC. Su HTTP usa Tailscale o una rete fidata.
 - **Coding.** Collega un token GitHub limitato ai repository necessari, con permessi di lettura e scrittura

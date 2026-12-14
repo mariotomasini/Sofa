@@ -72,11 +72,12 @@ class LettaNonDisponibile(ErroreServizio):
     """Solo le richieste senza memoria possono usare direttamente lo stesso Qwen."""
 
 
-async def genera(client, provider, testo, uid, memoria="", codice=False, guida=""):
+async def genera(client, provider, testo, uid, memoria="", codice=False, guida="", turni=None):
     if provider == "locale":
         try:
             r = await client.post("http://letta:8080/chat", json={"id": uid, "testo": testo, "memoria": memoria,
-                                                                 "codice": codice, "guida": guida}, timeout=255)
+                                                                 "codice": codice, "guida": guida,
+                                                                 "turni": turni}, timeout=255)
             if r.status_code == 503:
                 raise ErroreServizio("Letta è occupata o sta scaricando Qwen. Attendi che sia disponibile.")
             if r.status_code == 502:
@@ -89,7 +90,7 @@ async def genera(client, provider, testo, uid, memoria="", codice=False, guida="
         except httpx.ReadTimeout:
             raise ErroreServizio("Letta non ha risposto in tempo. Controlla la RAM in Stato del PC.") from None
         except httpx.HTTPError:
-            raise LettaNonDisponibile("Connessione con Letta interrotta. Verifica Letta e Ollama in PC e n8n.") from None
+            raise LettaNonDisponibile("Connessione con Letta interrotta. Scrivi «Controlla i servizi».") from None
         except (ValueError, KeyError, TypeError):
             raise LettaNonDisponibile("Risposta di Letta incompleta. Controlla lo stato del modello.") from None
     if provider not in PROVIDER:
@@ -97,8 +98,9 @@ async def genera(client, provider, testo, uid, memoria="", codice=False, guida="
     d = credenziali(provider)
     if not d:
         raise ErroreServizio("Collega prima il provider.")
-    # Richiesta indipendente. Nessuna cronologia locale, strumento o appunto personale.
+    # Il chiamante seleziona solo il contesto autorizzato per questa chat.
     messaggi = [{"role": "system", "content": guida}] if guida else []
+    messaggi.extend(turni or [])
     messaggi.append({"role": "user", "content": testo})
     r = await client.post(PROVIDER[provider][0] + "/chat/completions",
                           headers={"Authorization": "Bearer " + d["chiave"]},

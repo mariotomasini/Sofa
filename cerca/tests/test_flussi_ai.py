@@ -362,3 +362,99 @@ def test_tabellone_rfi_dopo_403(ambiente):
     with pytest.raises(ErroreServizio):
         asyncio.run(flussi_ai.valuta(s, regola, GIORNO.replace(day=15), {}))
     assert len(tentativi) == 1
+
+
+def test_risposta_chiarimento_persistente_e_conferma_per_chat(ambiente, tmp_path):
+    c, _, s = ambiente
+    chiamate = []
+    piano = {"regole": [PIANO["regole"][1]]}
+
+    def gestore(r):
+        assert r.url.host == "letta"
+        if r.method == "GET":
+            return httpx.Response(200, json={"pronto": True, "occupato": False})
+        chiamate.append(json.loads(r.content))
+        risposta = {"domanda": "Con quale frequenza?"} if len(chiamate) == 1 else piano
+        return httpx.Response(200, json={"testo": json.dumps(risposta)})
+
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    prima = c.post("/api", json={"testo": "Avvisami se Jellyfin non risponde"}).json()
+    assert prima["chiarimento"] and "conferma" not in prima
+    s.archivio = Archivio(tmp_path / "chat.db")
+    assert c.get("/api").json()["in_corso"]["domanda"] == "Con quale frequenza?"
+    altra = c.post("/conversazioni", json={}).json()["chat"]
+    assert "in_corso" not in c.get("/api", params={"chat": altra}).json()
+    bozza = c.post("/api", json={"testo": "Ogni dieci minuti"}).json()
+    assert bozza["progetto"] and chiamate[0]["id"] == chiamate[1]["id"]
+    assert all(t in chiamate[1]["testo"] for t in ("Avvisami se Jellyfin", "Con quale frequenza?", "Ogni dieci minuti"))
+    assert c.post("/api", json={"chat": altra, "conferma": bozza["conferma"]}).is_error
+    piano["regole"] = [{**PIANO["regole"][1], "ogni": 15}]
+    corretta = c.post("/api", json={"testo": "No, ogni 15 minuti"}).json()
+    assert "15 min" in corretta["testo"] and '"ogni":10' in chiamate[-1]["testo"]
+    assert c.post("/api", json={"conferma": bozza["conferma"]}).is_error
+    assert c.post("/api", json={"testo": "Sì"}).json()["conferma"] != corretta["conferma"]
+    assert len(chiamate) == 3
+    assert "in_corso" not in c.post("/api", json={"testo": "Annulla"}).json()
+    assert "in_corso" not in c.get("/api").json()
+
+
+def test_servizio_immediato_o_periodico_e_intenzione_libera(ambiente):
+    c, _, s = ambiente
+    richieste = []
+    regole = [{"tipo": "servizio", "servizio": "cerca", "ogni": 10, "giorni": [1]}]
+
+    def gestore(r):
+        if r.url.host == "cerca":
+            assert r.url.path == "/salute"
+            return httpx.Response(200)
+        assert r.url.host == "letta"
+        dati = json.loads(r.content)
+        richieste.append(dati)
+        if dati["codice"]:
+            risposta = {"regole": regole}
+        elif "tienimi" in dati["testo"]:
+            risposta = {"consulta": "progetta"}
+        else:
+            risposta = {"consulta": "servizio", "nome": "cerca"}
+        return httpx.Response(200, json={"testo": json.dumps(risposta)})
+
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    assert "HTTP 200" in c.post("/api", json={"testo": "Puoi verificare se Cerca funziona?"}).json()["testo"]
+    assert not richieste
+    assert "HTTP 200" in c.post("/api", json={"testo": "Cerca è in salute?"}).json()["testo"]
+    assert c.post("/api", json={"testo": "Avvisami se smette di rispondere"}).json()["progetto"]
+    assert "Servizio appena consultato" in richieste[-1]["testo"]
+    c.post("/api", json={"testo": "Annulla"})
+    assert c.post("/api", json={"testo": "Da lunedì tienimi aggiornato sui guasti di Cerca"}).json()["conferma"]
+    assert [r["codice"] for r in richieste] == [False, True, False, True]
+
+
+def test_n8n_dettagli_ordine_versione_e_segreti(ambiente):
+    c, _, s = ambiente
+    flusso, permessi = flussi_ai.compila([PIANO["regole"][1]])
+    for digest, regola in permessi.items():
+        s.archivio.stato_scrivi("evento_" + digest, json.dumps(regola))
+    elenco = [{"id": "a", "name": "Vuoto", "active": False, "nodes": []},
+              {"id": "b", "name": "Salute", "active": True, "activeVersionId": "v1", "versionId": "v2",
+               "nodes": [{"type": "segreto", "parameters": {"password": "da-omettere"}}]}]
+
+    def gestore(r):
+        assert r.url.host == "n8n" and r.method == "GET"
+        if r.url.path.endswith("/b/versions/v1"):
+            return httpx.Response(200, json={**flusso, "versionId": "v1"})
+        return httpx.Response(200, json={"data": elenco})
+
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+
+    def chiedi(t):
+        return c.post("/api", json={"testo": t, "provider": "Groq", "solo_locale": True}).json()["testo"]
+
+    assert "jellyfin non disponibile" in chiedi("Elenca flussi n8n e cosa fanno")
+    assert "Vuoto" in chiedi("Elenca flussi n8n")
+    elenco.reverse()
+    seguito = chiedi("Cosa fanno?")
+    assert "2. Salute" in seguito and "ogni 10 min" in seguito and "ntfy" in seguito
+    assert all(t not in seguito for t in ("da-omettere", "privata-n8n", "X-Sofa", "http://"))
+    secondo = chiedi("E il secondo?")
+    assert "Vuoto" not in secondo and "2. Salute" in secondo
+    assert "Vuoto" in chiedi("E il primo?")
