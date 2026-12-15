@@ -274,11 +274,13 @@ async def chi_guarda(request: Request, call_next):
     prefisso = request.scope.get("root_path") or ""
     if prefisso and percorso.startswith(prefisso):
         percorso = percorso[len(prefisso):] or "/"
-    if percorso == "/interno/libreria":
+    if percorso in ("/interno/libreria", "/interno/pannello"):
         chiave = os.getenv("SOFA_LIBRERIA", "")
         ricevuta = request.headers.get("X-Sofa-Libreria", "")
         if request.method != "POST" or not chiave or not hmac.compare_digest(chiave.encode(), ricevuta.encode()):
             return JSONResponse({}, status_code=403)
+        if percorso == "/interno/pannello":
+            return JSONResponse(media_ai.riepilogo(s), headers={"Cache-Control": "no-store"})
         try:
             dati = ConsultaLibreria.model_validate(await request.json())
         except ValueError:

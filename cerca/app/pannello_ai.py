@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ ADMIN = {"id": "pannello"}
 @asynccontextmanager
 async def ciclo(app):
     config = SimpleNamespace(moduli=os.getenv("SOFA_MODULI", ""),
+                             ha_url=os.getenv("HOME_ASSISTANT_URL", ""), ha_token=os.getenv("HA_TOKEN", ""),
                              ntfy=os.getenv("NOTIFICHE_ATTIVE") == "si",
                              ai=os.getenv("WITH_AI") == "si", n8n=os.getenv("WITH_N8N") == "si",
                              cartella_dati=Path("/dati"), cartella_richieste=Path("/richieste"))
@@ -154,3 +156,43 @@ class Conferma(BaseModel):
 @app.post("/pubblica")
 async def pubblica(dati: Conferma):
     return await api.pubblica(app.state.servizi, dati.conferma)
+
+
+@app.get("/pannello")
+async def riepilogo():
+    s = app.state.servizi
+    urls = assistente.indirizzi(s.config)
+
+    async def verifica(nome, url):
+        try:
+            r = await s.client.get(url, timeout=3)
+            return r.status_code < 400
+        except httpx.HTTPError:
+            return False
+
+    async def dati_media():
+        try:
+            r = await s.client.post("http://cerca:8000/interno/pannello", timeout=3,
+                                    headers={"X-Sofa-Libreria": os.getenv("SOFA_LIBRERIA", "")})
+            r.raise_for_status()
+            d = r.json()
+            return {k: d[k] for k in ("download", "errori", "percentuale", "liberi", "pieno") if k in d}
+        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            return {}
+
+    async def flussi():
+        try:
+            chiave = s.config.n8n and api.credenziali("n8n")
+            if chiave:
+                r = await s.client.get(assistente.N8N, params={"active": "true", "excludePinnedData": "true"},
+                                       headers={"X-N8N-API-KEY": chiave["chiave"]}, timeout=4)
+                r.raise_for_status()
+                dati = r.json()
+                if not dati.get("nextCursor"):
+                    return sum(f["active"] is True for f in dati["data"])
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, OSError, ErroreServizio):
+            return None
+
+    media, attivi, *stati = await asyncio.gather(dati_media(), flussi(), *(verifica(k, v) for k, v in urls.items()))
+    return dict(media, flussi=attivi, online=sum(stati), totale=len(urls),
+                problemi=[k for k, ok in zip(urls, stati, strict=True) if not ok])

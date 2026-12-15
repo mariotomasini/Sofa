@@ -458,3 +458,63 @@ def test_n8n_dettagli_ordine_versione_e_segreti(ambiente):
     secondo = chiedi("E il secondo?")
     assert "Vuoto" not in secondo and "2. Salute" in secondo
     assert "Vuoto" in chiedi("E il primo?")
+
+
+def test_pagina_da_richiesta_libera_locale_e_scadenza(ambiente, monkeypatch):
+    from app import fonti_ai, pagine_ai
+
+    c, _, s = ambiente
+    url = "https://esempio.org/corsa"
+    richieste, letture = [], []
+    html = ["<title>Corsa di esempio</title><p>Le iscrizioni alla corsa sono attualmente chiuse.</p>"
+            "<script>Iscriviti ora</script><button disabled>Iscriviti ora</button>"]
+
+    async def pagina(link, pagina):
+        assert link == url and pagina
+        letture.append(link)
+        return html[0].encode()
+
+    def gestore(r):
+        richieste.append(r.url.host)
+        assert b"privata-n8n" not in r.content
+        if r.url.host == "search.brave.com":
+            return httpx.Response(429)
+        if r.url.host == "html.duckduckgo.com":
+            assert "corsa" in r.url.params["q"]
+            return httpx.Response(200, html=f'<a class="result__a" href="{url}">Corsa</a>')
+        assert r.url.host == "ollama"
+        assert b"Iscriviti ora" not in r.content
+        return httpx.Response(200, json={"message": {"content": '{"fonte":1,"segnali":["Iscriviti ora"]}'}})
+
+    monkeypatch.setattr(fonti_ai, "scarica", pagina)
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    richiesta = "Vorrei che oggi tu mi avvisassi appena aprono le iscrizioni della corsa di esempio"
+    r = c.post("/api", json={"provider": "Groq", "testo": richiesta}).json()
+    assert url in r["testo"] and "assente" in r["testo"] and "5 min" in r["testo"] and r["conferma"]
+    assert richieste == ["search.brave.com", "html.duckduckgo.com", "ollama"]
+    regola = json.loads(next(iter(s.archivio.stato_con_prefisso("piano_").values())))["regole"][0]
+    assert regola["data"] == pagine_ai.scadenza("oggi")
+    assert flussi_ai.finestra(regola, datetime(2031, 1, 1, tzinfo=treni.ROMA)) is None
+    html[0] += "<button>Iscriviti ora</button>"
+    assert "Iscriviti ora" in asyncio.run(pagine_ai.controlla(regola))[0]
+    assert not pagine_ai.verifica(regola, ["Non puoi ancora iscriviti ora"])[0]
+
+
+def test_delega_su_vecchio_piano_senza_ripetere_domanda(ambiente, monkeypatch):
+    from app import assistente, dialoghi_ai, pagine_ai
+    from app.pannello_ai import ADMIN
+
+    c, _, s = ambiente
+    d = dialoghi_ai.Dialogo(s.archivio, assistente.profilo(ADMIN))
+    d.salva_piano({"provider": "Groq", "id": "a"*64, "domanda": "Quale URL devo verificare?",
+                   "scambi": [["Avvisami quando aprono le iscrizioni al festival", "Quale URL devo verificare?"]]})
+
+    async def assente(client, argomento):
+        assert "festival" in argomento
+        raise ErroreServizio("Ricerca non disponibile.")
+
+    monkeypatch.setattr(pagine_ai, "fonti", assente)
+    r = c.post("/api", json={"testo": "Trovatela", "provider": "locale"}).json()
+    assert "Ricerca non disponibile" in r["testo"] and "conferma" not in r
+    assert c.post("/api", json={"testo": "Scrivimi una mail", "provider": "Groq", "solo_locale": True}).json() == {
+        "richiede_provider": True}

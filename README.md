@@ -739,6 +739,42 @@ Non serve aprire nessuna porta sul router. mediabox risponde solo alla rete di c
 
 ## Assistente del Pannello
 
+La prima schermata del **Pannello** riunisce **Assistente**, **Dettatura** e **Cerca**. Sotto trovi
+**Media**, **Casa e automazioni** (quando disponibili) e **Sistema**. Apri **Altri strumenti** per
+i programmi di download o **Pannello completo** per tutti i widget e le risorse del PC. I contatori
+si aggiornano ogni minuto a pagina visibile. Mostrano i servizi controllati da Sofa, i download di
+Cerca, lo spazio dei media e, se hai collegato la chiave e la lista è completa, i flussi n8n attivi.
+Gli avvisi segnalano problemi di raggiungibilità, disco quasi pieno ed errori di download delle ultime 24 ore.
+
+### Parlare in italiano
+
+- Tocca **Dettatura** per registrare o importare un file, correggere la trascrizione, ascoltarla,
+  copiarla o scaricarla come testo. Salva il testo prima di uscire. Sono ammessi fino a 5 minuti
+  e 24 MiB. Il microfono accanto al messaggio in **Assistente** serve a dettare una bozza.
+- Per conversare apri **Assistente** e tocca l’onda in alto. Consenti il microfono, parla e fai
+  una pausa o premi **Fine frase**. La trascrizione parte automaticamente verso il modello selezionato.
+  **Piper** legge la risposta e Sofa torna in ascolto. **Salta voce** passa alla domanda successiva.
+  Con **Pausa**, **Riprendi** e **Termina** controlli la sessione. Cambiare pagina spegne il microfono.
+  Fai una domanda per volta, entro un minuto. Le azioni proposte richiedono comunque il pulsante di conferma.
+  Trovi nella cronologia le domande inviate con successo e le risposte. Puoi riascoltarle con l’altoparlante.
+  Una registrazione interrotta prima dell’invio viene scartata.
+- Su iPhone e negli altri browser il microfono richiede una pagina HTTPS. Da HTTP puoi importare un audio
+  o usare il microfono della tastiera. Con Tailscale connesso su Ubuntu e sul telefono, scrivi
+  **Attiva HTTPS voce** in chat e conferma. Dopo un minuto scrivi **Esito HTTPS voce** e apri il link.
+  Il timer del PC configura Tailscale Serve per il Pannello sulla porta 8443, senza Funnel. Restano le
+  credenziali del Pannello. Il nome DNS del nodo compare nei registri pubblici dei certificati.
+  In [Tailscale → DNS](https://login.tailscale.com/admin/dns) devono essere abilitati MagicDNS
+  e HTTPS Certificates. Serve deve essere autorizzato sul PC. Configurazioni preesistenti diverse
+  restano invariate. **Disattiva HTTPS voce** chiude il collegamento dopo conferma.
+- Il servizio Docker **dettatura** si avvia anche con Letta spenta. Al primo avvio scarica circa 253 MB
+  di modelli da Hugging Face e verifica le impronte SHA-256. Usa [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+  Small Q5_1 con pywhispercpp e [Piper](https://github.com/OHF-Voice/piper1-gpl) con la voce
+  [Paola medium](https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/paola/medium).
+  L’audio è elaborato sul PC in memoria temporanea. Su CPU possono passare diversi secondi tra domanda
+  e risposta. Le trascrizioni possono contenere errori. Controlla i dati prima di autorizzare azioni.
+
+### Chat e automazioni
+
 Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefinito è
 `http://mediabox.local:8081/assistente/`. Se il nome non risponde usa l’IP Tailscale del PC al posto di
 `mediabox.local`. Accedi con le credenziali del Pannello. Le chat sono condivise da chi ha questo accesso.
@@ -771,6 +807,17 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
   Per le risposte libere Sofa usa fino a sei scambi recenti della chat con lo stesso provider, entro
   il limite di spazio del modello. Conversazioni, appunti, piani e richieste di coding locale possono
   rimanere nei volumi e nei backup. Evita segreti nei messaggi e nei file.
+- **Memoria automatica locale.** Sofa cerca preferenze e abitudini espresse in prima persona negli scambi
+  dell’utente, anche nelle chat precedenti (fino a 2.000 scambi al primo recupero). Conserva al massimo
+  40 frasi e ne propone fino a 8 a Letta per le risposte locali. Il riconoscimento è basato su regole,
+  può sbagliare e lascia invariati i pesi di Qwen. Controlla con «Cosa ricordi?». Puoi scrivere
+  «Dimentica ricordo 1», «Svuota memoria automatica» o «Disattiva memoria automatica». Questi comandi
+  lasciano intatte la cronologia e le copie di backup.
+- **Rete e casa.** «Rete PC» legge gli indirizzi LAN e Tailscale, MAC e gateway rilevati da Ubuntu.
+  Per un IP stabile a casa riserva l’indirizzo al MAC della scheda nel DHCP del router.
+  Con il token salvato in **Impostazioni → Casa** puoi leggere gli stati di Home Assistant e chiedere
+  «Quali luci sono accese?» o «Spegni la luce in cucina». Per luci, prese e ventilatori controlla
+  il dispositivo e conferma l’azione. I comandi sono limitati alle operazioni supportate.
 - **PC e n8n.** Su Linux la diagnosi raccoglie kernel, uptime, RAM, spazio e stato dei container con il
   controllo di ogni minuto. Scrivi «Esito terminale» per leggere il risultato. Sono ammessi solo comandi
   predefiniti. Riavvii e modifiche ai moduli Letta, n8n e Speedtest richiedono conferma. Per n8n crea subito
@@ -779,6 +826,12 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
   flussi e i tipi di nodi abilitati negli altri, fino a 12 dettagli per volta. Controlla in n8n
   collegamenti, parametri ed esecuzioni. Il comando «Crea in n8n un controllo Cerca ogni 15 minuti»
   permette anche senza AI di salvare una bozza semplice. Vale per Jellyfin o Cerca ogni 5, 10, 15 o 30 minuti.
+- **Assistente interno di n8n.** Se sono accesi sia n8n sia Letta e Qwen è pronto, nella finestra
+  **Connect a model** scegli **Self-hosted or OpenAI-compatible endpoint**. Inserisci
+  `http://ollama.internal:11434/v1` in **Base URL**, lascia vuoto **API key** e usa
+  `qwen3:4b-instruct-2507-q4_K_M` come **Model**. Il collegamento interno Docker consente di elencare
+  i modelli e generare risposte. La chiave n8n usata da Sofa è separata. Questo assistente di n8n
+  ha una propria cronologia. Il modello piccolo può fallire su flussi complessi o richieste molto lunghe.
 - **Progetta un flusso con l’AI.** Scegli Qwen o un provider collegato e scrivi per esempio «Ogni lunedì alle 8 ricordami di fare il backup e controlla ogni 30 minuti
   se restano meno di 10 GiB liberi». Rispondi alle eventuali domande in chat. Il modello interpreta la richiesta
   e Sofa verifica fino a sei regole per flusso. Puoi combinare promemoria, spazio sul disco dati,
@@ -789,6 +842,14 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
     consulta la previsione per le coordinate mostrate. Avvisa se la somma di pioggia e rovesci
     prevista nell’ora che inizia all’orario richiesto supera zero millimetri. Fonte
     [Open-Meteo](https://open-meteo.com/), dati geografici [GeoNames](https://www.geonames.org/).
+  - **Pagine pubbliche.** Per esempio «Avvisami oggi quando aprono le iscrizioni alla gara…».
+    Sofa può cercare la fonte su Brave Search e DuckDuckGo. I motori ricevono parole della domanda
+    anche usando l’AI locale. Non inserire dati privati. Qwen sul PC propone una pagina e frasi da cercare.
+    Verifica fonte, testo e intervallo prima di confermare. Il controllo predefinito è ogni 5 minuti,
+    con un unico avviso alla corrispondenza. «Oggi» e «domani» limitano il giorno in ora italiana.
+    Dopo la scadenza il flusso può restare in n8n senza interrogare il sito. Il testo può essere ambiguo.
+    Pagine dinamiche, blocchi automatici o login possono impedire la lettura. Per una ricerca singola
+    scrivi «Cerca online…». Sofa può combinare fino a quattro letture e riassumerle con Qwen.
   - **Nuovi servizi.** Indica un’API pubblica HTTPS che risponde in JSON e il campo da controllare.
     Per esempio «Ogni 30 minuti leggi l’URL … e se dati.0.posti è inferiore a 5 invia Rimangono
     {valore} posti». Puoi chiedere confronti numerici, uguaglianza, diversità o «contiene».
@@ -823,7 +884,7 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
     ViaggiaTreno può reindirizzare le letture pubbliche a HTTP in chiaro sullo stesso sito.
 - **Chiavi e modelli.** Dal menu puoi aggiungere OpenAI, DeepSeek, OpenRouter, Groq o Gemini e cambiare il modello suggerito.
   OpenRouter offre anche `openrouter/free`. Verifica sempre disponibilità, quote e prezzi. Se scegli un
-  provider esterno, dopo conferma può ricevere la domanda, gli scambi recenti con quel provider nella
+  provider esterno, al momento dell’invio può ricevere la domanda, gli scambi recenti con quel provider nella
   stessa chat, estratti della guida, il tipo di consultazione locale, il nome del servizio appena
   verificato, il contesto dell’automazione con le regole disponibili oppure il file con percorso e
   richiesta di coding. Gli appunti vengono inclusi nelle domande libere solo se spunti la casella.
@@ -852,7 +913,7 @@ Si accendono dal telefono: **`http://mediabox.local/impostazioni` → Casa**, sp
 | n8n | automazioni tra i tuoi servizi, con notifiche sul telefono | `http://mediabox.local:5678` | ~400 MB |
 | Speedtest Tracker | un test della linea ogni ora, con avviso se va piano | `http://mediabox.local:8099` | ~150 MB |
 
-Si aprono solo da casa o con Tailscale (nessuna porta da aprire sul router). Ognuno ha la sua porta perché non funziona sotto un percorso di mediabox; gli indirizzi brevi `http://mediabox.local/adguard`, `/casa`, `/evcc`, `/n8n`, `/speedtest` ti portano lì. n8n e Speedtest Tracker girano "in sottofondo": se il PC è impegnato, Cerca, Jellyfin e il Pannello hanno la precedenza; Home Assistant ed evcc restano sempre pronti. Nel **Pannello** c'è il gruppo **Casa**, con i numeri principali di ogni programma. Su un PC con poca memoria la pagina avvisa prima di accendere Home Assistant o n8n. Su Windows AdGuard Home e Home Assistant non ci sono (servono la rete del PC e la porta 53).
+Si aprono solo da casa o con Tailscale (nessuna porta da aprire sul router). Ognuno ha la sua porta perché non funziona sotto un percorso di mediabox; gli indirizzi brevi `http://mediabox.local/adguard`, `/casa`, `/evcc`, `/n8n`, `/speedtest` ti portano lì. n8n e Speedtest Tracker girano "in sottofondo": se il PC è impegnato, Cerca, Jellyfin e il Pannello hanno la precedenza; Home Assistant ed evcc restano sempre pronti. Nel **Pannello** trovi **Casa e automazioni** e, sotto **Sistema**, gli strumenti di rete. **Pannello completo** contiene anche i widget. Su un PC con poca memoria la pagina avvisa prima di accendere Home Assistant o n8n. Su Windows AdGuard Home e Home Assistant non ci sono (servono la rete del PC e la porta 53).
 
 Le password e i token stanno solo nel file `.env` del PC, mai nel codice di mediabox. La pagina delle impostazioni non li mostra mai: un campo vuoto vuol dire "tieni quello di adesso".
 

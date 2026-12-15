@@ -20,6 +20,7 @@ from .messaggi import ErroreMediabox, ok
 FILE_DA_GENERARE = {
     "docker-compose.yml.j2": "docker-compose.yml",
     "Caddyfile.j2": "Caddyfile",
+    "pannello.html.j2": "pannello/index.html",
     "homepage/services.yaml.j2": "homepage/services.yaml",
     "homepage/settings.yaml.j2": "homepage/settings.yaml",
     "homepage/widgets.yaml.j2": "homepage/widgets.yaml",
@@ -220,6 +221,7 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
               "vpn", "beszel", "tgarr", "adguard", "homeassistant", "evcc", "speedtest", "tv")
     valori["moduli_assistente"] = ", ".join(nome for nome in moduli if valori[nome])
     valori["chiave_libreria"] = hashlib.sha256(("libreria:" + valori["hash_password"]).encode()).hexdigest()
+    valori["chiave_voce"] = hashlib.sha256(("voce:" + valori["hash_password"]).encode()).hexdigest()
     valori["chiave_assistente"] = hashlib.sha256(("sofa:" + valori["hash_password"]).encode()).hexdigest()
     return valori
 

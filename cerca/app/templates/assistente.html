@@ -7,6 +7,7 @@
   <link rel="icon" href="static/logo.svg">
   <link rel="stylesheet" href="static/assistente.css">
   <script defer src="static/assistente.js"></script>
+  <script defer src="/dettatura/voce.js"></script>
 </head>
 <body>
 <aside id="laterale" aria-label="Menu">
@@ -32,6 +33,7 @@
     <button id="torna" hidden><svg><path d="M10 5l-7 7 7 7M3 12h18"/></svg>Chat</button>
     <h1 id="titolo">Assistente</h1>
     <select id="provider" aria-label="Modello"><option value="locale">Qwen locale</option></select>
+    <button id="parliamo" class="icona" title="Conversazione vocale" aria-label="Conversazione vocale" aria-pressed="false" disabled><svg><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/></svg></button>
     <button class="nuova icona mobile" aria-label="Nuova chat"><svg><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M10 14l1-4 8-8 3 3-8 8z"/></svg></button>
   </header>
   <section id="chat">
@@ -48,8 +50,22 @@
         <button id="riprendi"></button>
         <button class="icona" id="annulla" aria-label="Chiudi proposta n8n"><svg><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
+      <div id="audio-stato" role="status"></div>
+      <div id="turno" hidden>
+        <button id="interrompi">Fine frase</button><button id="pausa">Pausa</button><button id="termina">Termina</button>
+      </div>
+      <input id="audio-file" type="file" accept="audio/*,.m4a,.webm" hidden>
       <form id="scrivi">
+        <details id="allegati" hidden>
+          <summary class="icona" aria-label="Includi nel messaggio" title="Includi nel messaggio"><svg><path d="M12 5v14M5 12h14"/></svg></summary>
+          <div>
+            <strong id="destinazione"></strong>
+            <label hidden><input type="checkbox" id="risultato"> Ultima domanda e controllo locale</label>
+            <label hidden><input type="checkbox" id="condividi"> Appunti condivisi</label>
+          </div>
+        </details>
         <textarea id="domanda" aria-label="Messaggio" rows="1" placeholder="Scrivi a Sofa…" autocomplete="off" maxlength="1200" required></textarea>
+        <button id="microfono" class="icona" type="button" aria-label="Detta un messaggio" title="Detta un messaggio" disabled><svg><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3"/></svg></button>
         <button type="submit" class="icona primario" aria-label="Invia" disabled><svg><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
       </form>
     </div>
@@ -63,6 +79,7 @@
     <label>Chiave API o token<input type="password" id="chiave" autocomplete="off" maxlength="2048"></label>
     <div><button id="salva" class="primario">Salva</button> <button id="rimuovi">Rimuovi</button></div>
     <small>Conversazioni e appunti sono salvati sul PC e nei backup. Evita segreti in chat. Le risposte AI possono contenere errori.</small>
+    <small>Il modello esterno selezionato riceve le domande libere, il contesto recente con quel provider e le richieste di progettazione. Con + puoi includere gli appunti o l’ultimo controllo in una risposta libera.</small>
     <small>OpenRouter offre il router openrouter/free. I modelli disponibili, le tariffe e le quote dipendono dal provider. Rimuovere la chiave qui non la revoca sul servizio.</small>
   </section>
   <section id="codice" hidden>
@@ -84,14 +101,5 @@
   </section>
   <div id="esito" role="status"></div>
 </main>
-<dialog id="permesso" aria-labelledby="destinazione">
-  <form method="dialog">
-    <h2 id="destinazione"></h2>
-    <p>Il provider potrà ricevere il messaggio, gli scambi recenti con lui in questa chat, il servizio appena consultato, il piano in corso e parti della guida. Possono applicarsi costi API.</p>
-    <label hidden><input type="checkbox" id="risultato"> Includi domanda e risultato dell’ultimo controllo locale</label>
-    <label hidden><input type="checkbox" id="condividi"> Includi gli appunti condivisi nella risposta libera</label>
-    <div><button value="no" autofocus>Annulla</button> <button value="si" class="primario">Invia</button></div>
-  </form>
-</dialog>
 </body>
 </html>

@@ -63,28 +63,41 @@ async def ip_pubblico(host):
     return str(indirizzi[0])
 
 
-async def leggi_api(url):
+async def scarica(url, pagina=False):
+    """GET senza cookie, hostname e IP convalidati ad ogni richiesta. Nessun redirect implicito."""
     host = indirizzo(url)
+    accetta = "text/html, application/xhtml+xml" if pagina else "application/json"
+    limite = 2 * 1024 * 1024 if pagina else LIMITE
     try:
         async with asyncio.timeout(14):
             ip = await ip_pubblico(host)
             destinazione = httpx.URL(url).copy_with(host=ip)
-            intestazioni = {"Host": host, "Accept": "application/json", "Accept-Encoding": "identity"}
+            intestazioni = {"Host": host, "Accept": accetta, "Accept-Encoding": "identity"}
             async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=9) as client:
                 async with client.stream("GET", destinazione, headers=intestazioni,
                                          extensions={"sni_hostname": host}) as r:
                     r.raise_for_status()
                     if r.headers.get("content-encoding", "identity") != "identity":
-                        raise ErroreServizio("La fonte deve fornire JSON senza compressione.")
+                        raise ErroreServizio("La fonte richiede compressione.")
+                    if pagina and r.headers.get("content-type", "").split(";")[0].strip().lower() not in (
+                            "text/html", "application/xhtml+xml"):
+                        raise ErroreServizio("La fonte non è una pagina HTML.")
                     dati = bytearray()
                     async for parte in r.aiter_raw():
-                        if len(dati) + len(parte) > LIMITE:
-                            raise ErroreServizio("La risposta JSON supera 512 KiB. Scegli una richiesta più specifica.")
+                        if len(dati) + len(parte) > limite:
+                            raise ErroreServizio(f"La risposta supera {limite // 1024} KiB.")
                         dati.extend(parte)
-                    return json.loads(dati)
+                    return dati
     except httpx.HTTPStatusError as exc:
         raise ErroreServizio(f"La fonte ha risposto HTTP {exc.response.status_code}. Verifica l’URL diretto.") from None
-    except (TimeoutError, httpx.HTTPError, OSError, ValueError, RecursionError):
+    except (TimeoutError, httpx.HTTPError, OSError, ValueError):
+        raise ErroreServizio("Impossibile raggiungere la fonte pubblica. Controlla l’indirizzo e la rete.") from None
+
+
+async def leggi_api(url):
+    try:
+        return json.loads(await scarica(url))
+    except (ValueError, RecursionError):
         raise ErroreServizio("Impossibile leggere il JSON pubblico. Controlla l’indirizzo e la rete.") from None
 
 

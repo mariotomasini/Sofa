@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Pannello · mediabox</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/assistente/static/logo.svg">
+<style>
+
+@font-face{font-family:Inter;src:url(/assistente/static/fonts/inter-latin-variabile.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#141413;color:#f5f2eb;font:500 15px Inter,sans-serif;letter-spacing:-.03em}
+main{max-width:1120px;padding:0 40px 30px;margin:auto}
+header,.row,summary,.line{display:flex;align-items:center;gap:14px}
+header{height:86px;border-bottom:1px solid #33322e;gap:10px;font-size:20px;letter-spacing:-.05em}
+header a{padding:10px;margin-right:-10px}
+.right{margin-left:auto}
+.live{font-size:13px;font-weight:500;letter-spacing:0;color:#d4d0c8;display:flex;align-items:center;gap:8px}
+.live:before{content:'';width:7px;height:7px;background:#80d2aa;box-shadow:0 0 0 4px #21312b;border-radius:20px}
+h1{font-size:36px;margin:34px 0 20px;letter-spacing:-.055em;font-weight:650}
+h2{font-size:19px;margin:0 0 15px;font-weight:610;letter-spacing:-.04em}
+.grid,.cards,.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.quick{margin-bottom:20px}
+.card,.action,.line{background:#222220;border-radius:18px;border:1px solid #343432}
+.action{padding:24px;display:flex;align-items:center;gap:16px;position:relative;font-size:20px;font-weight:620}
+.action:first-child{background:#f3b55e;color:#2b1d0d;border-color:#f6bf73}
+.action:first-child small{color:#684217}
+.action .arr{position:absolute;top:17px;right:17px;opacity:.72}
+.action svg{width:32px;height:32px}
+.action .arr svg{width:17px;height:17px}
+small{display:block;color:#a8a59f;font-size:13px;letter-spacing:-.01em;font-weight:450;margin-top:5px}
+.line{margin-bottom:10px;padding:16px 21px;background:#29231d;border-color:#493825;gap:14px}
+.line>svg,.line .right{color:#f3b55e}
+.line .right{font-size:14px}
+.card{padding:3px 20px}
+.row,summary{min-height:65px;font-size:15px}
+.row+.row,details{border-top:1px solid #343431}
+.row .arrow,summary .arrow{color:#888681;margin-left:auto;display:flex}
+.arrow svg{width:16px}
+.box{display:grid;place-items:center;width:37px;height:37px;border-radius:12px;background:color-mix(in srgb,currentColor 11%,transparent)}
+svg{width:22px;height:22px;display:block}
+section{margin-top:32px}
+summary{cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+details[open] summary .arrow{transform:rotate(180deg)}
+details p{line-height:2;color:#b9b4ab;font-size:14px;margin:0 0 16px}
+.bar{display:block;height:4px;background:#42413f;border-radius:3px;margin-top:6px;max-width:155px}
+.bar:before{content:'';display:block;height:4px;border-radius:3px;width:var(--quota);background:#76d1a9}
+.wide{flex:1}
+.note{text-align:center;color:#8f8b82;font-size:12px;margin:28px 0 0}
+.count{color:#a7a49f;margin-left:auto;font-size:13px;white-space:nowrap;letter-spacing:0}
+.count+.arrow{margin-left:0}
+b{font-weight:640}
+
+@media(max-width:900px){main{padding:0 17px 24px}
+header{height:63px;font-size:18px}
+header img{width:29px}
+h1{font-size:28px;margin:23px 0 15px}
+.grid{display:block}
+.quick{gap:8px;margin-bottom:12px}
+.action{flex-direction:column;justify-content:center;gap:10px;padding:18px 0 15px;font-size:14px;border-radius:16px}
+.action small,.arr{display:none}
+.action svg{width:27px;height:27px}
+.line{gap:10px;padding:14px;font-size:14px}
+.line .right{font-size:13px}
+.line small{font-size:12px}
+.row,summary{min-height:56px;gap:12px}
+section{margin-top:24px}
+h2{font-size:18px;margin-bottom:11px}
+.card{padding:1px 14px}
+.box{height:34px;width:34px;border-radius:10px}
+.box svg{width:20px;height:20px}
+.live{font-size:12px}
+.line svg{width:19px;flex-shrink:0}
+}
+
+
+[hidden]{display:none!important}
+a{color:inherit;text-decoration:none}
+a:focus-visible,summary:focus-visible{outline:3px solid white;outline-offset:3px}
+a:hover,summary:hover{filter:brightness(1.12)}
+.card a:hover,summary:hover{background:#ffffff08}
+details a{display:block;color:#dbd7d0;font-size:14px;padding:12px 0 12px 49px}
+details a:last-child{margin-bottom:8px}
+.note a{display:inline-block;padding:12px;color:#c1bdb5}
+@media(max-width:370px){
+  main{padding-inline:10px}
+  .action{font-size:13px}
+  .quick{gap:5px}
+  .line{padding:12px}
+  .line small{font-size:11px}
+}
+{% if not (homeassistant or n8n or evcc) %}@media(min-width:901px){.grid{grid-template-columns:repeat(2,1fr)}}{% endif %}
+</style>
+</head>
+<body>
+<main><header><img alt="" width=34 src="/assistente/static/logo.svg"><b>mediabox</b><span class="live right">Online</span><a href="/impostazioni/" aria-label="Impostazioni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10 M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z"/></svg></a></header><h1>Pannello</h1><div class="quick">
+  <a class="action" href="/assistente/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg><div>Assistente<small>Chat e conversazione</small></div><div class="arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5M6 5h13v13"/></svg></div></a>
+  <a class="action" href="/dettatura/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 016 0v7a3 3 0 01-6 0zM5 11v1a7 7 0 0014 0v-1M12 19v3"/></svg><div>Dettatura<small>Trascrivi un audio</small></div><div class="arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5M6 5h13v13"/></svg></div></a>
+  <a class="action" href="/cerca/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 11-14 0 7 7 0 0114 0M15 15l6 6"/></svg><div>Cerca<small>Film, serie e musica</small></div><div class="arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5M6 5h13v13"/></svg></div></a></div>
+<div id="avvisi" role="status"></div>
+<template id="avviso"><a class="line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4L2 18q-1 3 2 3h16q3 0 2-3L14 4q-2-3-4 0z M12 9v4m0 4v.1"/></svg><span><b></b><small></small></span><span class="right">Verifica →</span></a></template>
+
+{% macro voce(titolo, href, colore, icona, id="") %}
+  {% if href %}<a class="row" href="{{ href }}">{% else %}<summary>{% endif %}
+    <span class="box" style="color:{{ colore }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ icona }}"/></svg></span>
+    <span class="wide">{{ titolo }}{% if id == "scaricamenti" %}<span class="bar" id="barra" hidden></span>{% endif %}</span>
+    {% if id %}<span id="{{ id }}" class="count"></span>{% endif %}
+    <span class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ 'M9 6l6 6-6 6' if href else 'M6 9l6 6 6-6' }}"/></svg></span>
+  {% if href %}</a>{% else %}</summary>{% endif %}
+{% endmacro %}
+<div class="grid">
+<section>
+<h2>Media</h2>
+<div class="card">
+  {{ voce("In arrivo", "/cerca/download", "#7adeb4", "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4", "scaricamenti") }}
+  {{ voce("Jellyfin", "/jellyfin/", "#c6a9fc", "M4 18L10 5Q12 1 14 5L20 18Q21 21 18 21H6Q3 21 4 18z M10 16l2-4 2 4z") }}
+  {% if immich %}{{ voce("Foto", "/foto", "#f7ac93", "M4 3h16q1 0 1 2v14q0 2-2 2H5q-2 0-2-2V5zM4 18l5-5 3 3 4-5 5 6M10 8a2 2 0 11-4 0 2 2 0 014 0") }}{% endif %}
+  <details>
+    {{ voce("Altri strumenti", "", "#bebbb4", "M3 5h18v5H3zM3 14h18v5H3zM6 7.5h1M6 16.5h1") }}
+    <a href="/cerca/kids">Kids</a>
+    {% if navidrome %}<a href="/navidrome/">Navidrome</a>{% endif %}
+    <a href="/qbit/">qBittorrent</a>
+    <a href="/radarr/">Radarr</a>
+    {% if sonarr %}<a href="/sonarr/">Sonarr</a>{% endif %}
+    {% if lidarr %}<a href="/lidarr/">Lidarr</a>{% endif %}
+    {% if soulseek %}<a href="/soulseek/">Soulseek</a>{% endif %}
+    {% if bazarr %}<a href="/bazarr/">Bazarr</a>{% endif %}
+    <a href="/prowlarr/">Prowlarr</a>
+    {% if dvb %}<a href="/tv/">TVHeadend</a>{% endif %}
+  </details>
+</div>
+</section>
+{% if homeassistant or n8n or evcc %}
+<section>
+<h2>Casa e automazioni</h2>
+<div class="card">
+  {% if homeassistant %}{{ voce("Home Assistant", "/casa", "#78c9ff", "M3 11l9-8 9 8v10H3zM12 21v-9m-3 2 3 3 4-4") }}{% endif %}
+  {% if n8n %}{{ voce("n8n", "/n8n", "#fd8993", "M7 12a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0M22 6a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0M22 18a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0M7 12h2c4 0 2-6 6-6h2M9 12c4 0 2 6 6 6h2", "flussi") }}{% endif %}
+  {% if evcc %}{{ voce("Energia · evcc", "/evcc", "#ddcc78", "M14 2L5 14h6l-1 8 9-12h-6z") }}{% endif %}
+</div>
+</section>
+{% endif %}
+<section>
+<h2>Sistema</h2>
+<div class="card">
+  {{ voce("Servizi", "/cerca/diagnosi", "#7adeb4", "M2 12h5l3-9 4 18 3-9h5", "servizi") }}
+  {{ voce("Spazio", "/cerca/spazio", "#e6bd84", "M3 14l3-10h12l3 10v6H3zM3 14h18M6 17h1M11 17h1", "spazio") }}
+  <details>
+    {{ voce("Rete e diagnosi", "", "#bebbb4", "M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-3 8 0M12 20v.1") }}
+    {% if adguard %}<a href="/adguard">AdGuard Home</a>{% endif %}
+    {% if speedtest %}<a href="/speedtest">Speedtest Tracker</a>{% endif %}
+    {% if beszel %}<a href="/beszel/">Beszel</a>{% endif %}
+    <a href="/completo">Risorse e widget</a>
+    <a href="/impostazioni/">Impostazioni</a>
+  </details>
+</div>
+</section>
+</div>
+<div class="note"><a href="/completo">Pannello completo →</a></div>
+</main>
+<script>
+{% include "pannello.js.j2" %}
+</script>
+</body>
+</html>

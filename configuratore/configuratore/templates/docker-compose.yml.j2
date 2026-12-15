@@ -22,6 +22,10 @@ networks:
   assistente:
     internal: true
   modelli:
+{%- if n8n %}
+  n8n_ai:
+    internal: true
+{%- endif %}
 {%- endif %}
   default:
     name: mediabox
@@ -30,6 +34,7 @@ networks:
         - subnet: "{{ SUBNET }}"
 
 volumes:
+  voce_modelli:
   caddy_data:
   caddy_config:
   jellyfin_config:
@@ -129,6 +134,7 @@ services:
       - "{{ speedtest_porta }}:8099"
 {%- endif %}
     volumes:
+      - ./pannello:/srv/pannello:ro
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
@@ -770,7 +776,22 @@ services:
 
   # Casa — n8n: automazioni. Database SQLite nel volume n8n_dati. Pagina:
   # http://{{ NOME_HOST }}:{{ n8n_porta }}; l'utente proprietario si crea al primo accesso.
+{%- if ai %}
+  modello-n8n:
+    image: "{{ IMG_CADDY }}"
+    restart: unless-stopped
+    networks:
+      n8n_ai:
+        aliases: [ollama.internal]
+      modelli:
+    volumes:
+      - ../cerca/n8n/Caddyfile:/etc/caddy/Caddyfile:ro
+    cpu_shares: *sottofondo
+{%- endif %}
   n8n:
+{%- if ai %}
+    networks: [default, n8n_ai]
+{%- endif %}
     image: "{{ IMG_N8N }}"
     restart: unless-stopped
     user: "{{ PUID }}:{{ PGID }}"
@@ -863,7 +884,7 @@ services:
     mem_limit: 3700m
 
   letta:
-    image: mediabox/letta:0.34.98-3
+    image: mediabox/letta:0.34.98-4
     build:
       context: ../cerca/letta
     restart: unless-stopped
@@ -876,6 +897,29 @@ services:
     cpu_shares: *sottofondo
     mem_limit: 850m
 {%- endif %}
+  # Dettatura italiana e risposta vocale anche con il modello di chat spento.
+  dettatura:
+    image: mediabox/dettatura:locale
+    build:
+      context: ../cerca/dettatura
+      args:
+        BASE_IMAGE: "{{ IMG_PYTHON }}"
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid
+    environment:
+      SOFA_VOCE: "{{ chiave_voce }}"
+    volumes:
+      - voce_modelli:/modelli
+    cpu_shares: *sottofondo
+    mem_limit: 1150m
+    cpus: 3
+
   # Processo indipendente, usa le librerie già installate nell'immagine locale.
   assistente:
     image: mediabox/cerca:locale
@@ -892,6 +936,10 @@ services:
       SOFA_INTERNO: "{{ chiave_assistente }}"
       SOFA_LIBRERIA: "{{ chiave_libreria }}"
       SOFA_MODULI: "{{ moduli_assistente }}"
+{%- if homeassistant and ha_token %}
+      HOME_ASSISTANT_URL: "http://{{ gateway }}:8123"
+      HA_TOKEN: "{{ ha_token }}"
+{%- endif %}
       NOTIFICHE_ATTIVE: "{{ 'si' if NTFY_TOPIC else 'no' }}"
       WITH_AI: "{{ 'si' if ai else 'no' }}"
       WITH_N8N: "{{ 'si' if n8n else 'no' }}"

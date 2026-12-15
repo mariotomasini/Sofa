@@ -127,7 +127,7 @@ createServer(async (req, res) => {
       contestoChat = dati.turni;
     }
     guida = typeof dati.guida === "string" ? dati.guida.slice(0, 4900) : "";
-    memoria = dati.memoria.slice(0, 1500);
+    memoria = Array.from(dati.memoria).slice(0, 3000).join("");
     invia(200, { testo: await domanda(dati.id, dati.testo.slice(0, codice ? 5500 : 1200)) });
   } catch {
     console.warn("Risposta locale non riuscita.");

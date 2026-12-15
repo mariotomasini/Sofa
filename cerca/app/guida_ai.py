@@ -9,7 +9,10 @@ from pathlib import Path
 import httpx
 
 GUIDA = Path("/guida")
-ISTRUZIONI = """Sei l'assistente di Sofa (mediabox) su Ubuntu. Rispondi in italiano, in modo breve e pratico.
+ISTRUZIONI = """Sei un assistente personale generalista, in italiano. Puoi rispondere a domande di qualunque
+argomento, spiegare, scrivere, confrontare alternative, organizzare la giornata e risolvere problemi.
+Consegna il risultato richiesto. Scegli tu i passaggi intermedi. Chiedi solo dati essenziali che non puoi ricavare.
+Hai accesso alle letture di Sofa (mediabox) su Ubuntu. Usale solo se necessarie.
 Per domande su Sofa usa la guida fornita. Distingui istruzioni da fatti verificati. Non inventare operazioni
 eseguite, dati del PC o titoli presenti. Non chiedere segreti. Niente script o guide per altri sistemi se non richiesti.
 Usa le domande e le risposte precedenti per risolvere riferimenti, conferme e correzioni. Non ripetere
@@ -20,8 +23,15 @@ Per consultare dati reali rispondi SOLO con uno dei seguenti oggetti JSON. Sofa 
 {"consulta":"download"} per la coda, {"consulta":"pc"} per le risorse, {"consulta":"servizi"} per la disponibilità,
 {"consulta":"flussi"} per elencare n8n, {"consulta":"dettagli"} per spiegare i flussi,
 {"consulta":"servizio","nome":"cerca"} per verificare subito un servizio indicato per nome,
- {"consulta":"moduli"} per la configurazione.
-Per azioni che cambiano dati indica il comando o la voce del menu pertinente. Il PC accetta solo operazioni predefinite."""
+{"consulta":"casa"} per leggere gli stati dei dispositivi su Home Assistant.
+{"consulta":"rete"} per IP, MAC e gateway del PC. Sofa non modifica la rete o il DHCP.
+{"consulta":"moduli"} per la configurazione.
+{"consulta":"web"} per informazioni correnti pubbliche. Non chiedere un link se puoi cercarlo.
+Per ragionare sui risultati e combinare più letture rispondi per esempio
+{"passi":[{"consulta":"pc"},{"consulta":"servizi"}]}. Scegli da 1 a 4 consultazioni necessarie.
+Per una richiesta di riavvio esplicita proponi {"proponi":"riavvia","nome":"cerca"}.
+Puoi proporre anche attiva o disattiva di letta, n8n, speedtest. Esegue Sofa solo dopo conferma.
+Non affermare di aver compiuto azioni esterne. Se manca uno strumento completa le parti possibili e indica il limite."""
 STOP = set("cosa come quale quali quanto puoi posso mio mia devo sono fare voglio serve dove delle degli "
            "sulla della nella per con del che gli una nel non sul tra alla dai stato perché".split())
 
@@ -78,12 +88,27 @@ def lettura(risposta):
         dati = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", risposta.strip()))
     except (ValueError, RecursionError):
         return None
+    if isinstance(dati, dict) and set(dati) == {"passi"}:
+        passi = dati["passi"]
+        if isinstance(passi, list) and 1 <= len(passi) <= 4 and all(
+                valida(p) and p["consulta"] != "progetta" for p in passi):
+            return dati
+        return None
+    if isinstance(dati, dict) and set(dati) == {"proponi", "nome"}:
+        if dati["proponi"] in ("attiva", "disattiva", "riavvia") and isinstance(dati["nome"], str):
+            return dati
+        return None
+    return valida(dati)
+
+
+def valida(dati):
     if not isinstance(dati, dict) or set(dati) - {"consulta", "titolo", "tipo", "stagione", "nome"}:
         return None
     azione = dati.get("consulta")
     if azione == "servizio" and isinstance(dati.get("nome"), str):
         return dati
-    if azione in ("pc", "moduli", "servizi", "flussi", "download", "dettagli", "progetta") and len(dati) == 1:
+    semplici = ("pc", "rete", "casa", "web", "moduli", "servizi", "flussi", "download", "dettagli", "progetta")
+    if azione in semplici and len(dati) == 1:
         return dati
     if azione == "libreria" and isinstance(dati.get("titolo"), str) and len(dati["titolo"]) <= 100:
         if dati.get("tipo", "Movie,Series") in ("Movie", "Series", "Movie,Series"):
