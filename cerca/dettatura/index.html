@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dettatura · Sofa</title>
+  <link rel="icon" href="/assistente/static/logo.svg">
+  <link rel="stylesheet" href="/assistente/static/assistente.css">
+  <script defer src="voce.js"></script>
+  <style>
+    body { display:block; height:auto; overflow:auto; padding:12px 18px max(20px,env(safe-area-inset-bottom)); }
+    main { max-width:720px; margin:auto; gap:16px; }
+    header { padding:4px 0 12px; }
+    header a { color:var(--oro); padding-inline:0; }
+    h1 { font-size:1.55rem; }
+    #microfono { width:80px; height:80px; display:grid; place-items:center; background:var(--oro);
+      color:#241b0e; margin:10px auto 0; border-radius:50%; }
+    #microfono.attivo { background:#ffb6a1; color:#281515; }
+    #microfono svg { width:36px; height:36px; }
+    #testo { width:100%; min-height:32dvh; resize:vertical; }
+    #strumenti { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
+    #strumenti button { background:var(--carta); }
+    small { text-align:center; }
+  </style>
+</head>
+<body>
+  <main>
+    <header><a href="/">‹ Pannello</a><h1>Dettatura</h1><a href="/assistente/">Assistente</a></header>
+    <button id="microfono" aria-label="Inizia dettatura" disabled><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3"/></svg></button>
+    <div id="audio-stato" role="status">Preparazione della voce italiana…</div>
+    <textarea id="testo" aria-label="Trascrizione" placeholder="Qui comparirà il testo. Puoi correggerlo o continuare a dettare."></textarea>
+    <input id="audio-file" type="file" accept="audio/*,.m4a,.webm" hidden>
+    <div id="strumenti">
+      <button id="importa">Apri audio</button>
+      <button id="ascolta">Ascolta</button>
+      <button id="copia">Copia</button>
+      <button id="scarica">Salva .txt</button>
+    </div>
+    <small>Italiano · Whisper e Piper sul PC. Fino a 5 minuti e 24 MiB per registrazione. Salva il testo prima di chiudere.</small>
+  </main>
+</body>
+</html>

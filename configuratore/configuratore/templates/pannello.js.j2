@@ -1,0 +1,35 @@
+"use strict";
+const el = id => document.getElementById(id);
+function avviso(titolo, nota, href) {
+  const riga = el("avviso").content.firstElementChild.cloneNode(true);
+  riga.href = href;
+  riga.querySelector("b").textContent = titolo;
+  riga.querySelector("small").textContent = nota;
+  el("avvisi").append(riga);
+}
+function attivi(n) { return n === 1 ? "1 attivo" : n + " attivi"; }
+async function aggiorna() {
+  try {
+    if (document.hidden) return;
+    const r = await fetch("/assistente/pannello", {cache:"no-store", signal:AbortSignal.timeout(10000)});
+    if (!r.ok) throw Error();
+    const d = await r.json();
+    el("avvisi").replaceChildren();
+    el("servizi").textContent = d.online + "/" + d.totale + " online";
+    el("scaricamenti").textContent = d.download == null ? "" : attivi(d.download);
+    el("barra").hidden = d.percentuale == null;
+    el("barra").style.setProperty("--quota", d.percentuale + "%");
+    if (el("flussi")) el("flussi").textContent = d.flussi == null ? "" : attivi(d.flussi);
+    el("spazio").textContent = d.liberi == null ? "" : d.liberi + " GiB liberi";
+    if (d.pieno) avviso("Disco quasi pieno", "Controlla lo spazio dei media", "/cerca/spazio");
+    if (d.errori) avviso(d.errori === 1 ? "Un download in errore" : d.errori + " download in errore",
+                         "Nelle ultime 24 ore", "/cerca/download");
+    if (d.problemi.length) avviso("Servizi da verificare", d.problemi.join(", "), "/cerca/diagnosi");
+  } catch {
+    el("avvisi").replaceChildren();
+    for (const id of ["servizi", "scaricamenti", "flussi", "spazio"]) if (el(id)) el(id).textContent = "";
+    el("barra").hidden = true;
+    avviso("Stato non disponibile", "I collegamenti restano utilizzabili", "/cerca/diagnosi");
+  } finally { setTimeout(aggiorna, 60000); }
+}
+aggiorna();

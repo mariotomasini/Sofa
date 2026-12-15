@@ -80,6 +80,20 @@ verifica "l'esito finisce nel registro" 'grep -q "	slskd	ok$" "$richieste/riavvi
 rispondi_richieste_riavvio >/dev/null
 verifica "senza richieste non si tocca niente" '[[ ! -s "$registro" ]]'
 
+ip() {
+  case "$*" in
+    "-4 route show default") echo 'default via 192.168.10.1 dev eno1 proto dhcp metric 100' ;;
+    "-o link show dev eno1") echo '2: eno1: <UP> mtu 1500 link/ether 02:ab:cd:ef:12:34' ;;
+    "-o -4 addr show dev eno1 scope global") echo '2: eno1 inet 192.168.10.28/24 scope global' ;;
+    "-o -4 addr show dev tailscale0") echo '6: tailscale0    inet 100.78.40.2/32 scope global' ;;
+    *) echo "ip inatteso" >> "$registro"; return 1 ;;
+  esac
+}
+scrivi_rete_pc
+printf '%s\n' eno1 192.168.10.28/24 02:ab:cd:ef:12:34 192.168.10.1 100.78.40.2 > "$prova/rete-attesa"
+verifica "rete del PC e Tailscale in sola lettura" 'cmp -s "$prova/rete-attesa" "$richieste/rete-pc" && [[ ! -s "$registro" ]]'
+unset -f ip
+
 touch "$richieste/diagnosi-pc"
 rispondi_richieste_riavvio
 verifica "diagnosi del PC dal Pannello" '[[ -s "$richieste/diagnosi-pc.log" && ! -f "$richieste/diagnosi-pc" ]]'

@@ -112,7 +112,7 @@ function Costruisci-Cerca {
     $env:BUILDKIT_PROGRESS = "plain"
     $env:COMPOSE_PROGRESS = "plain"
     try {
-        Senza-Stderr { Invoca-Compose build cerca 2>&1 } | ForEach-Object {
+        Senza-Stderr { Invoca-Compose build cerca dettatura 2>&1 } | ForEach-Object {
             $riga = "$_"
             $ultime.Add($riga)
             if ($ultime.Count -gt 15) { $ultime.RemoveAt(0) }

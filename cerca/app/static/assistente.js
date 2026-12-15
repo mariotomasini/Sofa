@@ -45,12 +45,6 @@ function collega(dati) {
 }
 $("fornitore").onchange = configurazione;
 
-function approva(invii) {
-  const p = $("provider");
-  return p.value === "locale" || confirm("Inviare " + invii + " a " + p.selectedOptions[0].textContent +
-    "? I dati usciranno dal PC. Possono applicarsi costi API.");
-}
-
 let chat = "", titolo = "", prima = 0, aggiornamento;
 const mobile = matchMedia("(max-width:820px)");
 const bozze = new Map();
@@ -70,6 +64,8 @@ document.addEventListener("keydown", e => {
 });
 function sezione(id) {
   menu(false);
+  $("parliamo").hidden = id !== "chat";
+  if (id !== "chat") window.voceSofa?.termina();
   document.querySelectorAll("section").forEach(s => s.hidden = s.id !== id);
   $("torna").hidden = id === "chat";
   $("provider").hidden = id === "chiavi" || $("provider").length < 2;
@@ -82,14 +78,31 @@ document.querySelectorAll("[data-sezione]").forEach(b => b.onclick = () => sezio
 function seleziona(nome) {
   $("provider").value = nome || "locale";
   if (!$("provider").value) $("provider").value = "locale";
+  preparaInvio();
 }
+function preparaInvio() {
+  const provider = $("provider").value;
+  $("allegati").open = false;
+  $("risultato").checked = $("condividi").checked = false;
+  $("allegati").hidden = provider === "locale" || ($("risultato").parentNode.hidden && $("condividi").parentNode.hidden);
+  $("destinazione").textContent = "Includi nel prossimo invio a " + provider;
+  $("suggerisci").textContent = "Proponi modifica con " + (provider === "locale" ? "Qwen locale" : provider);
+}
+$("provider").onchange = preparaInvio;
+document.addEventListener("click", e => {
+  if (!$("allegati").contains(e.target)) $("allegati").open = false;
+});
+$("allegati").onkeydown = e => {
+  if (e.key === "Escape") $("allegati").open = false;
+};
 function dimensiona() {
   campo.style.height = "auto";
   campo.style.height = campo.scrollHeight + "px";
-  $("scrivi").querySelector("button").disabled = attesa || !chat || !campo.value.trim();
+  $("scrivi").querySelector("[type=submit]").disabled = attesa || !chat || campo.value.length > campo.maxLength || !campo.value.trim();
 }
 function blocca(valore) {
   attesa = valore;
+  $("allegati").inert = attesa;
   document.querySelectorAll(".nuova,nav button,#progetto button,article button,#provider,[data-sezione]")
     .forEach(b => b.disabled = attesa);
   dimensiona();
@@ -98,6 +111,7 @@ function elenco(d) {
   $("risultato").value = d.ultimo_risultato || 0;
   $("risultato").parentNode.hidden = !d.ultimo_risultato;
   $("condividi").parentNode.hidden = !d.ha_appunti;
+  preparaInvio();
   $("elenco").replaceChildren();
   for (const voce of d.conversazioni) {
     const r = document.createElement("div");
@@ -154,7 +168,21 @@ function riga(testo, autore) {
   } else {
     const titolo = document.createElement("strong");
     titolo.textContent = autore;
-    nodo.append(titolo, document.createTextNode(testo));
+    if (testo !== "Un momento…") {
+      const leggi = document.createElement("button");
+      leggi.className = "leggi-voce";
+      leggi.setAttribute("aria-label", "Ascolta o ferma la risposta");
+      leggi.dataset.testo = testo;
+      leggi.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/></svg>';
+      titolo.append(leggi);
+    }
+    const link = testo.match(/\n(https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8443\/assistente\/)$/);
+    if (link && testo.startsWith("Ultimo collegamento privato verificato")) {
+      const apri = document.createElement("a");
+      apri.href = link[1];
+      apri.textContent = link[1];
+      nodo.append(titolo, document.createTextNode(testo.slice(0, link.index + 1)), apri);
+    } else nodo.append(titolo, document.createTextNode(testo));
   }
   return nodo;
 }
@@ -202,6 +230,7 @@ async function apri(id, iniziale = false) {
       d = await richiesta("api");
     }
     if (chat) bozze.set(chat, {testo:campo.value, modello:$("provider").value});
+    window.voceSofa?.termina();
     chat = d.chat;
     try { localStorage.setItem("sofa.chat", chat); } catch {}
     campo.value = bozze.get(chat)?.testo || "";
@@ -219,16 +248,6 @@ async function apri(id, iniziale = false) {
   finally { blocca(false); }
 }
 document.querySelectorAll(".nuova").forEach(b => b.onclick = () => apri(""));
-function permesso(provider) {
-  const d = $("permesso");
-  $("destinazione").textContent = "Inviare a " + provider + "?";
-  $("risultato").checked = $("condividi").checked = false;
-  d.returnValue = "";
-  return new Promise(resolve => {
-    d.onclose = () => resolve(d.returnValue === "si");
-    d.showModal();
-  });
-}
 async function invia(testo, conferma = "", attiva = false) {
   if (!chat || attesa || (!testo && !conferma)) return;
   blocca(true);
@@ -239,19 +258,12 @@ async function invia(testo, conferma = "", attiva = false) {
   log.append(mia, lavoro);
   log.scrollTop = log.scrollHeight;
   try {
-    const corpo = {chat, testo, conferma, provider, attiva};
-    let d = await richiesta("api", {...corpo, solo_locale:provider !== "locale"});
-    if (d.richiede_provider) {
-      if (!(await permesso(provider))) {
-        mia.remove();
-        if (!campo.value) campo.value = testo;
-        $("inizio").hidden = log.querySelectorAll("article").length > 1;
-        return;
-      }
-      d = await richiesta("api", {...corpo, condividi_appunti:$("condividi").checked,
-        condividi_risultato:$("risultato").checked ? Number($("risultato").value) : 0});
-    }
-    log.querySelectorAll("article button").forEach(b => b.remove());
+    const corpo = {chat, testo, conferma, provider, attiva,
+      condividi_appunti:$("condividi").checked,
+      condividi_risultato:$("risultato").checked ? Number($("risultato").value) : 0};
+    preparaInvio();
+    const d = await richiesta("api", corpo);
+    log.querySelectorAll("article button:not(.leggi-voce)").forEach(b => b.remove());
     elenco(d);
     const voce = riga(d.testo, d.ai || "Sofa");
     lavoro.replaceWith(voce);
@@ -265,6 +277,7 @@ async function invia(testo, conferma = "", attiva = false) {
     if (d.conferma) azione(d.progetto ? "Salva bozza" : "Conferma", false);
     if (d.attivabile) azione("Crea e attiva in n8n", true);
     voce.scrollIntoView({block:"start"});
+    return d;
   } catch (e) {
     lavoro.replaceWith(riga(e.message, "Sofa"));
     if (!campo.value && !conferma) campo.value = testo;
@@ -280,7 +293,7 @@ campo.onkeydown = e => {
 };
 $("scrivi").onsubmit = e => {
   e.preventDefault();
-  if (attesa || !chat || !campo.value.trim()) return;
+  if (attesa || !chat || campo.value.length > campo.maxLength || !campo.value.trim()) return;
   const testo = campo.value.trim();
   campo.value = "";
   invia(testo);
@@ -322,7 +335,6 @@ operazione("leggi", async () => {
   return "Caricato da " + d.base + " · " + versione.slice(0,7);
 });
 operazione("suggerisci", async () => {
-  if (!approva("il sorgente, il percorso e la richiesta")) return;
   invalida();
   $("contenuto").value = (await richiesta("suggerisci", file())).contenuto;
   return "Proposta generata. Controlla il file completo, potrebbe essere troncato.";
@@ -349,6 +361,9 @@ operazione("pubblica", async () => {
   $("editor").append(link);
   return "Bozza creata. Nessun merge eseguito.";
 });
+window.chatSofa = {
+  invia, id: () => chat, pronta: () => !!chat && !attesa && !$("chat").hidden && $("velo").hidden
+};
 let iniziale = "principale";
 try { iniziale = localStorage.getItem("sofa.chat") || iniziale; } catch {}
 apri(iniziale, true);

@@ -45,7 +45,7 @@ article { white-space:pre-wrap; padding:0 6px; margin-block:24px; }
 article strong { display:block; color:var(--oro); font-size:.83rem; margin-bottom:6px; }
 article.mio { display:flex; justify-content:flex-end; padding:0; }
 .mio span { background:#332f29; border-radius:21px 21px 5px 21px; padding:11px 16px; max-width:85%; }
-article button,section:not(#chat) button,dialog button { background:var(--carta); border:1px solid var(--bordo); }
+article button,section:not(#chat) button { background:var(--carta); border:1px solid var(--bordo); }
 article button { display:block; margin-top:10px; }
 .fondo { padding:10px 0 max(20px,env(safe-area-inset-bottom)); width:min(calc(100% - 24px),740px); }
 #scrivi { display:flex; gap:8px; border:1px solid #534d43; background:var(--carta); border-radius:26px;
@@ -55,7 +55,7 @@ article button { display:block; margin-top:10px; }
 #domanda { flex:1; background:none; border:0; padding:9px 0; outline:none; resize:none; max-height:28dvh; }
 #progetto { justify-content:space-between; color:var(--oro); }
 #riprendi { text-align:left; }
-section:not(#chat),#editor,dialog form,label { display:grid; gap:14px; }
+section:not(#chat),#editor,label { display:grid; gap:14px; }
 section:not(#chat) { width:min(100%,760px); margin:0 auto; padding:22px; overflow:auto; }
 section a { padding:0; color:var(--oro); }
 h2,p { margin:0; }
@@ -66,10 +66,17 @@ input,select,textarea,pre { border:1px solid var(--bordo); background:var(--cart
   padding:10px; font:16px/1.5 Inter,sans-serif; border-radius:10px; }
 pre,#contenuto { font:14px/1.55 monospace; overflow:auto; }
 #esito:not(:empty) { text-align:center; margin:12px; color:var(--oro); overflow-wrap:anywhere; }
-dialog { background:var(--sfondo); max-width:min(440px,93vw); border-radius:20px; border:1px solid var(--bordo); padding:22px; }
-dialog label { display:block; }
-dialog form div { text-align:right; }
-dialog::backdrop,#velo { background:#0009; }
+#allegati { margin-left:-11px; }
+#allegati summary { cursor:pointer; color:var(--secondo); list-style:none; border-radius:50%; }
+#allegati summary::-webkit-details-marker { display:none; }
+#allegati[open] summary,#allegati:has(:checked) summary { color:var(--oro); background:#4d3d28; }
+#scrivi { position:relative; }
+#allegati div { position:absolute; bottom:calc(100% + 6px); left:0; width:min(340px,100%); background:var(--carta);
+  border:1px solid var(--bordo); border-radius:16px; padding:16px; box-shadow:0 6px 24px #0005; }
+#allegati strong { font-size:.88rem; }
+#allegati label { display:flex; align-items:center; padding-top:12px; cursor:pointer; }
+#allegati input { accent-color:var(--oro); width:18px; height:18px; flex:none; }
+#velo { background:#0009; }
 @media (max-width:820px) {
   body { grid-template-columns:1fr; }
   aside,#velo { position:fixed; inset:0; z-index:1; }
@@ -84,3 +91,16 @@ dialog::backdrop,#velo { background:#0009; }
   .mio span { max-width:90%; }
   .fondo { padding-bottom:max(10px,env(safe-area-inset-bottom)); }
 }
+#audio-stato:not(:empty) { font-size:.86rem; padding:6px; color:var(--secondo); text-align:center; }
+#audio-stato a { color:var(--oro); padding:0; }
+#parliamo[aria-pressed=true],#microfono.attivo { color:var(--oro); background:#4d3d28; }
+#turno { display:flex; gap:5px; justify-content:center; padding-bottom:7px; }
+#turno button { flex:1; padding-inline:4px; background:var(--carta); }
+#termina { color:#ffb6a1; }
+#interrompi { color:var(--oro); }
+#microfono.attivo svg { display:none; }
+#microfono.attivo::before { content:""; width:14px; height:14px; border-radius:3px; background:currentColor; }
+@media (max-width:480px) { #scrivi { gap:3px; } #provider { max-width:27%; } }
+article .leggi-voce { display:inline-grid; place-items:center; vertical-align:middle; width:36px; height:32px;
+  padding:0; margin:-5px 0 -5px 4px; background:none; border:0; color:var(--secondo); }
+.leggi-voce svg { width:17px; height:17px; }

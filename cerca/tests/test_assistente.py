@@ -224,3 +224,141 @@ def test_contesto_provider_e_riservatezza(chat):
     altra = c.post("/conversazioni", json={}).json()["chat"]
     c.post("/api", json={"chat": altra, "testo": "Ricominciamo", "provider": "DeepSeek"})
     assert len(json.loads(richieste[-1].content)["messages"]) == 2
+
+
+def test_rete_privata_e_dati_scaduti(chat, tmp_path):
+    import os
+
+    c, richieste = chat
+    rete = tmp_path / "rete-pc"
+    rete.write_text("enp2s0\n192.168.10.28/24\n02:ab:cd:ef:12:34\n192.168.10.1\n100.78.40.2\n")
+    for domanda in ("Un ip unico", "L’IP della rete di casa", "Un IP fisso senza Tailscale"):
+        r = c.post("/api", json={"testo": domanda, "provider": "DeepSeek"}).json()
+        assert "192.168.10.28" in r["testo"] and "02:AB:CD:EF:12:34" in r["testo"]
+        assert "100.78.40.2" in r["testo"]
+    assert "DHCP" in r["testo"] and not richieste
+    c.post("/api", json={"testo": "Ciao!", "provider": "DeepSeek"})
+    assert b"192.168.10.28" not in richieste[-1].content
+    os.utime(rete, (1, 1))
+    assert "Non ho dati recenti" in c.post("/api", json={"testo": "Rete PC"}).json()["testo"]
+
+
+def test_memoria_automatica_condivisa_solo_locale(chat, tmp_path):
+    c, richieste = chat
+    for testo in ("Preferisco risposte dettagliate", "In realtà preferisco risposte brevi", "Uso Ubuntu",
+                  "Di solito prendo il treno alle 8", "Uso la password superprivata", "Mi piace il cinema?"):
+        c.post("/api", json={"provider": "DeepSeek", "testo": testo})
+    ident = c.post("/conversazioni", json={}).json()["chat"]
+
+    def chiedi(t):
+        return c.post("/api", json={"chat": ident, "testo": t}).json()["testo"]
+
+    app.state.servizi.archivio = Archivio(tmp_path / "chat.db")
+    mostra = chiedi("Cosa hai imparato?")
+    assert "treno" in mostra and "Ubuntu" in mostra and "brevi" in mostra
+    assert all(t not in mostra for t in ("superprivata", "dettagliate", "cinema", "Ciao"))
+    chiedi("Come aggiorno il PC?")
+    assert "Ubuntu" in json.loads(richieste[-1].content)["memoria"]
+    c.post("/api", json={"chat": ident, "provider": "DeepSeek", "testo": "Aiutami a studiare", "condividi_appunti": True})
+    assert b"Uso Ubuntu" not in richieste[-1].content and b"risposte brevi" not in richieste[-1].content
+    chiedi("Dimentica ricordo 1")
+    assert "treno" not in chiedi("Cosa ricordi?")
+    chiedi("Disattiva memoria automatica")
+    chiedi("Uso un altro computer")
+    chiedi("Attiva memoria automatica")
+    assert "altro computer" not in chiedi("Cosa ricordi?")
+    chiedi("Svuota memoria automatica")
+    app.state.servizi.archivio = Archivio(tmp_path / "chat.db")
+    assert "Ubuntu" not in chiedi("Cosa ricordi?")
+
+
+def test_piu_letture_e_proposte(chat):
+    c, _ = chat
+    risultati = iter(['{"passi":[{"consulta":"pc"},{"consulta":"moduli"}]}', "Analisi locale",
+                      '{"proponi":"riavvia","nome":"jellyfin"}',
+                      '{"passi":[{"consulta":"riavvia","nome":"cerca"}]}'])
+    chiamate = []
+
+    def gestore(r):
+        assert r.url.host == "letta"
+        chiamate.append(json.loads(r.content))
+        return httpx.Response(200, json={"testo": next(risultati)})
+
+    app.state.servizi.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    r = c.post("/api", json={"testo": "Confronta risorse e configurazione e dammi un consiglio"}).json()
+    assert "Analisi locale" in r["testo"] and "Disco" in chiamate[1]["guida"] and "configurato" in chiamate[1]["guida"]
+    r = c.post("/api", json={"testo": "Mi fai ripartire Jellyfin?"}).json()
+    assert "conferma" in r and "jellyfin" in r["testo"]
+    assert "conferma" not in c.post("/api", json={"testo": "Continua"}).json()
+
+
+def test_casa_stati_ambiguita_e_conferma(chat):
+    c, _ = chat
+    s = app.state.servizi
+    s.config.ha_url, s.config.ha_token = "http://casa:8123", "solo-locale"
+    voci = [{"entity_id": "light." + nome, "state": "on", "attributes": {"friendly_name": "Luce " + nome,
+              "segreto": "escludi"}} for nome in ("studio", "cucina")]
+    voci.append({"entity_id": "lock.porta", "state": "locked"})
+    modifiche = []
+
+    def gestore(r):
+        assert r.url.host == "casa" and r.headers["authorization"] == "Bearer solo-locale"
+        if r.method == "POST":
+            modifiche.append(r.url.path)
+            assert json.loads(r.content) == {"entity_id": "light.cucina"}
+            voci[1]["state"] = "off"
+            return httpx.Response(200, json=[])
+        if r.url.path == "/api/states":
+            return httpx.Response(200, json=voci)
+        assert r.url.path == "/api/states/light.cucina"
+        return httpx.Response(200, json=voci[1])
+
+    s.client = httpx.AsyncClient(transport=httpx.MockTransport(gestore))
+    def chiedi(t):
+        return c.post("/api", json={"provider": "Groq", "testo": t}).json()
+
+    r = chiedi("Quali luci sono accese?")
+    assert "cucina" in r["testo"] and all(t not in str(r) for t in ("escludi", "solo-locale", "lock.porta"))
+    assert "conferma" not in chiedi("Spegni la luce")
+    proposta = chiedi("La seconda")
+    assert not modifiche and "cucina" in proposta["testo"]
+    conferma = {"conferma": proposta["conferma"]}
+    assert "off" in c.post("/api", json=conferma).json()["testo"]
+    assert c.post("/api", json=conferma).is_error
+    assert modifiche == ["/api/services/light/turn_off"]
+    assert "conferma" not in chiedi("Non spegnere la luce in cucina")
+
+
+def test_https_voce_conferma_unica(chat, tmp_path):
+    c, _ = chat
+    for azione in ("Attiva", "Disattiva"):
+        token = c.post("/api", json={"testo": azione + " HTTPS voce"}).json()["conferma"]
+        file = tmp_path / ("https-voce-" + azione.lower())
+        assert not file.exists()
+        assert c.post("/api", json={"conferma": token}).is_success and file.exists()
+        assert c.post("/api", json={"conferma": token}).is_error
+        file.unlink()
+    log = tmp_path / "https-voce.log"
+    log.write_text("https://pc.esempio.ts.net:8443/assistente/")
+    assert "pc.esempio" in c.post("/api", json={"testo": "Esito HTTPS voce"}).text
+    log.write_text("https://pc.esempio.ts.net.altro:8443/assistente/")
+    assert "pc.esempio" not in c.post("/api", json={"testo": "Esito HTTPS voce"}).text
+
+
+def test_riepilogo_pannello(chat, monkeypatch):
+    c, _ = chat
+
+    def leggi(r):
+        if r.url.path == "/interno/pannello":
+            assert r.headers["X-Sofa-Libreria"] == "lettura"
+            return httpx.Response(200, json=dict(download=3, liberi=10, titolo="omesso"))
+        if r.url.path == "/api/v1/workflows":
+            return httpx.Response(200, json=dict(data=[dict(active=True, name="omesso")]))
+        return httpx.Response(503 if r.url.host == "jellyfin" else 200)
+
+    monkeypatch.setenv("SOFA_LIBRERIA", "lettura")
+    app.state.servizi.client = httpx.AsyncClient(transport=httpx.MockTransport(leggi))
+    assert c.get("/pannello", headers={"X-Sofa-Interno": ""}).status_code == 403
+    r = c.get("/pannello")
+    assert "omesso" not in r.text and r.json()["flussi"] == 1 and r.json()["download"] == 3
+    assert r.json()["problemi"] == ["jellyfin"]

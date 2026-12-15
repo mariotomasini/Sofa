@@ -1,0 +1,31 @@
+{
+	admin off
+	auto_https off
+}
+
+:11434 {
+	# Solo inferenza e catalogo. Nessuna API di gestione dei modelli.
+	@chat {
+		method POST
+		path /v1/chat/completions /v1/responses
+	}
+	@modelli {
+		method GET
+		path /v1/models /v1/models/*
+	}
+	handle @chat {
+		reverse_proxy ollama:11434 {
+			header_up Host localhost:11434
+			header_up -Authorization
+		}
+	}
+	handle @modelli {
+		reverse_proxy ollama:11434 {
+			header_up Host localhost:11434
+			header_up -Authorization
+		}
+	}
+	handle {
+		respond 404
+	}
+}

@@ -101,6 +101,8 @@ def test_tutti_accesi(cartella):
 def test_widget_con_i_token(cartella):
     compose, _, servizi = _genera(cartella, TUTTI + "HA_TOKEN=abc.def\nSPEEDTEST_TOKEN=7|xyz\nADGUARD_PASSWORD=altra\n")
     env = compose["services"]["homepage"]["environment"]
+    assistente = compose["services"]["assistente"]["environment"]
+    assert assistente["HA_TOKEN"] == "abc.def" and assistente["HOME_ASSISTANT_URL"].endswith(":8123")
     assert env["HOMEPAGE_VAR_HA"] == "abc.def" and env["HOMEPAGE_VAR_SPEEDTEST"] == "7|xyz"
     assert env["HOMEPAGE_VAR_ADGUARD"] == "altra"
     assert "type: homeassistant" in servizi and "type: speedtest" in servizi
@@ -388,3 +390,57 @@ def test_chat_opzionale(cartella):
         assert "/chiavi" not in str(servizi[nome])
     assert "letta_dati:/volumi/letta_dati" in servizi["configuratore"]["volumes"]
     assert not any("ollama" in v for v in servizi["configuratore"]["volumes"])
+
+
+def test_home_e_voce(cartella):
+    compose, caddy, servizi = _genera(cartella)
+    voce = compose["services"]["dettatura"]
+    assert not voce.get("ports") and voce["read_only"]
+    assert voce["environment"]["SOFA_VOCE"] in caddy and "/dettatura/" in servizi
+    assert "handle_path /dettatura/* {\n\t\timport pannello" in caddy
+    assert "handle / {\n\t\timport pannello" in caddy and "/completo" in caddy
+    percorso = cartella / "generato/pannello/index.html"
+    html = percorso.read_text()
+    assert "/dettatura/" in html and 'href="/n8n"' not in html
+    assert "modello-n8n" not in compose["services"]
+    compose, _, _ = _genera(cartella, TUTTI + "WITH_AI=si\n")
+    html = percorso.read_text()
+    for link in ("/assistente/", "/dettatura/", "/cerca/", "/completo", "/n8n", "/casa", "/speedtest"):
+        assert f'href="{link}"' in html
+    assert "Pa$$word" not in html and voce["environment"]["SOFA_VOCE"] not in html
+    ponte = compose["services"]["modello-n8n"]
+    assert "ports" not in ponte and "ollama.internal" in ponte["networks"]["n8n_ai"]["aliases"]
+    assert compose["networks"]["n8n_ai"]["internal"]
+    assert "n8n_ai" in compose["services"]["n8n"]["networks"]
+    assert "modelli" not in compose["services"]["n8n"]["networks"]
+
+
+def test_https_voce_privato(monkeypatch):
+    import runpy
+    import subprocess
+
+    configura = runpy.run_path(str(RADICE / "lib/https_voce.py"))["configura"]
+    stato = {}
+    chiamate = []
+
+    def tailscale(cmd, **kwargs):
+        chiamate.append(cmd)
+        if cmd[1] == "status":
+            return json.dumps({"Self": {"DNSName": "pc.esempio.ts.net."}, "BackendState": "Running"})
+        if cmd[2] == "status":
+            return json.dumps(stato)
+        if cmd[2:] == ["--https=8443", "off"]:
+            stato.clear()
+        else:
+            assert cmd[2:] == ["--bg", "--https=8443", "http://127.0.0.1:8081"]
+            stato.update(TCP={"8443": {"HTTPS": True}},
+                         Web={"pc.esempio.ts.net:8443": {"Handlers": {"/": {"Proxy": cmd[-1]}}}})
+        return ""
+
+    monkeypatch.setattr(subprocess, "check_output", tailscale)
+    assert configura("attiva", "8081", ["tailscale"]) == "https://pc.esempio.ts.net:8443/assistente/"
+    assert configura("disattiva", "8081", ["tailscale"]) == "libero"
+    stato["AllowFunnel"] = {"pc.esempio.ts.net:8443": True}
+    chiamate.clear()
+    assert configura("attiva", "8081", ["tailscale"]) == "occupato"
+    assert len(chiamate) == 2

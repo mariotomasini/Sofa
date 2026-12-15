@@ -336,7 +336,7 @@ case "$comando" in
     info "Nel browser li trovi in $(indirizzo_principale)/impostazioni/ (Spazio)" ;;
   controlla-disco)
     # avviato ogni minuto dal timer di systemd; esegue anche i "Riavvia" della pagina Controllo servizi
-    controlla_installazione; prepara_docker; rispondi_richieste_riavvio || true; controlla_disco
+    controlla_installazione; prepara_docker; scrivi_rete_pc || true; rispondi_richieste_riavvio || true; controlla_disco
     controlla_seriale || true ;;
   leggi-dischi)
     # avviato da systemd quando la pagina chiede di rileggere i dischi

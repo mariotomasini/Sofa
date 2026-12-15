@@ -75,7 +75,45 @@ riavvia_segnati() {
 # "Riavvia" nella pagina Controllo servizi di Cerca: Cerca lascia il file richieste/riavvia-<servizio>,
 # il controllo di ogni minuto (timer del disco) riavvia il servizio e scrive l'esito in richieste/riavvii.log
 RICHIESTE="richieste"
+
+# Dati della rete di Ubuntu per Assistente, senza montare la rete host nel container.
+# Si leggono solo la scheda della rotta predefinita e tailscale0, mai comandi dalla chat.
+scrivi_rete_pc() {
+  local cartella="$MEDIABOX_DIR/$RICHIESTE" rotta scheda gateway mac indirizzo ts temporaneo
+  [[ -d "$cartella" ]] || return 0
+  rotta="$(ip -4 route show default 2>/dev/null | head -n1 || true)"
+  scheda="$(awk '{for(i=1;i<NF;i++) if($i=="dev") print $(i+1)}' <<<"$rotta")"
+  gateway="$(awk '{for(i=1;i<NF;i++) if($i=="via") print $(i+1)}' <<<"$rotta")"
+  mac="" indirizzo=""
+  if [[ "$scheda" =~ ^[[:alnum:]][[:alnum:]_.-]{0,14}$ ]]; then
+    mac="$(ip -o link show dev "$scheda" 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="link/ether") print $(i+1)}' || true)"
+    indirizzo="$(ip -o -4 addr show dev "$scheda" scope global 2>/dev/null | awk '!/ secondary /{print $4; exit}' || true)"
+  fi
+  ts="$(ip -o -4 addr show dev tailscale0 2>/dev/null | awk -F'[ /]+' '{print $4; exit}' || true)"
+  temporaneo="$(mktemp "$cartella/.rete.XXXXXXXX")" || return 1
+  printf '%s\n' "$scheda" "$indirizzo" "$mac" "$gateway" "$ts" > "$temporaneo" &&
+    mv -fT "$temporaneo" "$cartella/rete-pc"
+}
+
+# Due richieste fisse. Nessun parametro di rete arriva dalla chat.
+https_voce() {
+  local cartella="$MEDIABOX_DIR/$RICHIESTE" azione porta temporaneo
+  local cli_voce=("${DOCKER[@]}" compose --project-directory "$MEDIABOX_DIR/generato"
+                 -f "$MEDIABOX_DIR/generato/docker-compose.yml" exec -T tailscale tailscale)
+  for azione in disattiva attiva; do
+    [[ -f "$cartella/https-voce-$azione" ]] || continue
+    temporaneo="$(mktemp "$cartella/.voce.XXXXXXXX")" || return 1
+    porta="$(leggi_env PANNELLO_PORT "$ENV_FILE")"
+    if tailscale_sul_pc; then cli_voce=(tailscale); fi
+    python3 "$MEDIABOX_DIR/lib/https_voce.py" "$azione" "${porta:-8081}" "${cli_voce[@]}" > "$temporaneo" || echo permessi > "$temporaneo"
+    mv -fT "$temporaneo" "$cartella/https-voce.log"
+    rm -f "$cartella/https-voce-$azione"
+    return 0
+  done
+}
+
 rispondi_richieste_riavvio() {
+  https_voce || true
   local cartella="$MEDIABOX_DIR/$RICHIESTE" fatti f servizio servizi esito
   # Diagnosi del PC per il Pannello. Solo comandi fissi, nessun testo della chat nella shell.
   if [[ -d "$cartella" && -f "$cartella/diagnosi-pc" ]]; then
@@ -168,7 +206,7 @@ passi_costruzione() {
 costruisci_cerca() {
   local registro esito
   registro="$(mktemp)"
-  BUILDKIT_PROGRESS=plain COMPOSE_PROGRESS=plain compose build cerca 2>&1 | tee "$registro" | passi_costruzione
+  BUILDKIT_PROGRESS=plain COMPOSE_PROGRESS=plain compose build cerca dettatura 2>&1 | tee "$registro" | passi_costruzione
   esito="${PIPESTATUS[0]}"
   [[ "$esito" -eq 0 ]] || tail -n 15 "$registro" | sed 's/^/      /'
   rm -f "$registro"

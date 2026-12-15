@@ -1,0 +1,5 @@
+fastapi==0.165.0
+uvicorn==0.54.0
+pywhispercpp==1.5.1
+imageio-ffmpeg==0.6.0
+piper-tts==1.9.1

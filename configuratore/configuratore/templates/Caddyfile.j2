@@ -180,6 +180,19 @@
 	redir {{ perc }}/ http://{host}:{{ porta_m }}/ 302
 {%- endfor %}
 
+	redir /dettatura /dettatura/
+	handle_path /dettatura/* {
+		import pannello
+		header Cache-Control "no-store"
+		header X-Frame-Options "DENY"
+		header Referrer-Policy "no-referrer"
+		reverse_proxy dettatura:8000 {
+			header_up -Authorization
+			header_up -Cookie
+			header_up X-Sofa-Voce {{ chiave_voce }}
+		}
+	}
+
 	redir /assistente /assistente/
 	handle_path /assistente/* {
 		import pannello
@@ -205,8 +218,17 @@
 	}
 
 	# il Pannello è solo per l'amministratore (in Cerca gli altri utenti non lo vedono)
+	handle / {
+		import pannello
+		header Cache-Control "no-store"
+		header X-Frame-Options "DENY"
+		root * /srv/pannello
+		file_server
+	}
 	handle {
 		import pannello
+		@completo path /completo /completo/
+		rewrite @completo /
 		reverse_proxy homepage:3000 {
 			header_up Host localhost:3000
 		}

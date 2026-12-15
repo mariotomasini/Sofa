@@ -107,6 +107,8 @@ class Dialogo:
             fonte = r.get("fonte", "")
             if fonte == "chat" and r.get("provider") == provider:
                 domanda, risposta = r["domanda"], r["testo"]
+            elif fonte in ("analisi", "rete", "casa") and provider == "locale":
+                domanda, risposta = r["domanda"], r["testo"]
             elif fonte in CONSULTAZIONI:
                 if provider == "locale" or r["id"] == risultato == self.righe[-1]["id"]:
                     domanda, risposta = r["domanda"], r["testo"]

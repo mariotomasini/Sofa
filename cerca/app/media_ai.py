@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import time
 from collections import Counter
 
 import httpx
@@ -132,3 +133,17 @@ async def verifica(s, richiesta):
     if titolo:
         esito.insert(0, f"Risultati per «{titolo}»" + (f" · stagione {stagione}" if stagione is not None else ""))
     return "\n".join(esito)
+
+
+def riepilogo(s):
+    """Solo contatori per la pagina iniziale del Pannello."""
+    attivi = s.archivio.download_per_stato("in_corso", "ricerca", "importazione", "completato")
+    totale = sum(v["totale"] or 0 for v in attivi)
+    dati = {"download": len(attivi), "errori": sum(v["aggiornato"] >= time.time() - 86400
+                                                  for v in s.archivio.download_per_stato("errore"))}
+    if attivi and all(v["totale"] and v["totale"] > 0 for v in attivi):
+        dati["percentuale"] = min(100, round(sum(v["scaricati"] or 0 for v in attivi) * 100 / totale))
+    disco = s.disco.stato()
+    if disco.get("disponibile"):
+        dati.update(liberi=round(disco["libero"] / 1024**3, 1), pieno=disco["quasi_pieno"])
+    return dati
