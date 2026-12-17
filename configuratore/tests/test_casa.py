@@ -466,7 +466,7 @@ def test_airplay_acceso_di_base_e_si_spegne(cartella):
 def test_airplay_acceso(cartella):
     compose, caddy, servizi = _genera(cartella, TUTTI + "WITH_AIRPLAY=si\n")
     a = compose["services"]["airplay"]
-    assert a["network_mode"] == "host" and a["hostname"] != "mediabox"
+    assert a["network_mode"] == "host" and "hostname" not in a  # se no i due avahi litigano
     # versione precisa, non "l'ultima"
     commit = a["build"]["context"].split("#")[1]
     assert len(commit) == 40 and a["image"] == f"mediabox/alexa-airplay:{commit[:7]}"
