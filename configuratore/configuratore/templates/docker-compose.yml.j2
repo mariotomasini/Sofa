@@ -874,8 +874,8 @@ services:
       context: "{{ AIRPLAY_SORGENTE }}"
     restart: unless-stopped
     network_mode: host
-    # un nome suo: con quello del PC il suo avahi e quello di mediabox.local si contenderebbero il nome
-    hostname: mediabox-airplay
+    # niente "hostname": deve avere lo stesso nome del PC. Con un nome diverso il suo avahi e quello del
+    # PC si contendono l'indirizzo IP (record PTR) senza fine, e gli Echo non compaiono mai sull'iPhone
     cap_add: [SYS_NICE]
     environment:
       TZ: "{{ TZ }}"
