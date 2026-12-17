@@ -52,7 +52,8 @@ def test_spenti_di_base(cartella):
         assert nome not in compose["services"]
     for porta in (":3053", ":5678", ":7070", ":8099", "8123"):
         assert porta not in caddy
-    assert "Casa" not in servizi
+    # solo le casse Alexa in AirPlay sono accese di base
+    assert "Casse Alexa" in servizi and "Home Assistant" not in servizi and "n8n" not in servizi
     # i volumi ci sono sempre e finiscono nel backup: spegnendo un modulo i dati restano
     volumi = compose["services"]["configuratore"]["volumes"]
     for volume in ("adguard_conf", "n8n_dati", "homeassistant_config", "evcc_dati", "speedtest_config"):
@@ -452,9 +453,11 @@ def test_https_voce_privato(monkeypatch):
 TOKEN_TUNNEL = "eyJ" + "a1B2" * 20 + "=="
 
 
-def test_airplay_spento_di_base_ma_nel_backup(cartella):
-    assert leggi_env(cartella / ".env.example")["WITH_AIRPLAY"] == "no"
-    compose, caddy, _ = _genera(cartella, f"AIRPLAY_TUNNEL_TOKEN={TOKEN_TUNNEL}\n")
+def test_airplay_acceso_di_base_e_si_spegne(cartella):
+    assert leggi_env(cartella / ".env.example")["WITH_AIRPLAY"] == "si"
+    compose, _, _ = _genera(cartella)
+    assert "airplay" in compose["services"] and "airplay-tunnel" not in compose["services"]
+    compose, caddy, _ = _genera(cartella, f"WITH_AIRPLAY=no\nAIRPLAY_TUNNEL_TOKEN={TOKEN_TUNNEL}\n")
     assert "airplay" not in compose["services"] and "airplay-tunnel" not in compose["services"]
     assert "/airplay" not in caddy and "airplay_dati" in compose["volumes"]
     assert "airplay_dati:/volumi/airplay_dati" in compose["services"]["configuratore"]["volumes"]

@@ -41,7 +41,7 @@ VOCI = [
     ("WITH_AIRPLAY", "Casse Alexa in AirPlay (gli Echo nel menu AirPlay di iPhone e Mac; solo Linux)", ""),
 ]
 PREDEFINITI = {
-    "WITH_AI": "no", "WITH_AIRPLAY": "no",
+    "WITH_AI": "no", "WITH_AIRPLAY": "si",
     "WITH_ADGUARD": "no", "WITH_HOMEASSISTANT": "no", "WITH_EVCC": "no", "WITH_N8N": "no", "WITH_SPEEDTEST": "no",
     "WITH_SONARR": "no", "WITH_ANIME": "no", "WITH_LIDARR": "no", "WITH_NAVIDROME": "si", "WITH_IMMICH": "no",
     "WITH_SOULSEEK": "si", "WITH_SONOS": "no",

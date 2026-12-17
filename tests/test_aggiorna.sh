@@ -29,5 +29,24 @@ verifica "lo stato per la pagina è JSON valido" \
 echo "1.2.0" > "$cartella/VERSION"
 verifica "legge la versione installata" '[[ "$(versione_installata)" == "1.2.0" ]]'
 
+# Casse Alexa in AirPlay: se la costruzione non riesce si spegne solo quel modulo
+# shellcheck source=../lib/docker.sh
+source "$RADICE/lib/docker.sh"
+echo "WITH_AIRPLAY=si" > "$ENV_FILE"
+presente=no costruzione=1 rigenerato=no
+finto_docker() { [[ "$presente" == si ]]; }
+DOCKER=(finto_docker)
+compose() { if [[ "$1" == config ]]; then echo "mediabox/alexa-airplay:abc"; else return "$costruzione"; fi; }
+configuratore_genera() { rigenerato=si; }
+costruisci_airplay >/dev/null 2>&1
+verifica "AirPlay non si costruisce: si spegne e si rigenera" \
+  '[[ "$(leggi_env WITH_AIRPLAY "$ENV_FILE")" == no && "$rigenerato" == si ]]'
+echo "WITH_AIRPLAY=si" > "$ENV_FILE"
+# shellcheck disable=SC2034  # le legge "verifica"
+costruzione=0 rigenerato=no
+costruisci_airplay >/dev/null 2>&1
+verifica "AirPlay si costruisce: resta acceso" \
+  '[[ "$(leggi_env WITH_AIRPLAY "$ENV_FILE")" == si && "$rigenerato" == no ]]'
+
 if ((fallimenti)); then echo "✘ $fallimenti test falliti"; exit 1; fi
 echo "✔ Test di aggiornamento"

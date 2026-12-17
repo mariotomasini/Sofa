@@ -213,6 +213,26 @@ costruisci_cerca() {
   return "$esito"
 }
 
+# Casse Alexa in AirPlay: il programma si costruisce dal codice su GitHub. Se non riesce si spegne
+# solo questo modulo: "compose up" altrimenti si fermerebbe e resterebbero indietro tutti gli altri.
+costruisci_airplay() {
+  local immagine registro
+  immagine="$(compose config --images 2>/dev/null | sed -n '/^mediabox\/alexa-airplay:/{p;q;}')"
+  [[ -n "$immagine" ]] || return 0
+  "${DOCKER[@]}" image inspect "$immagine" >/dev/null 2>&1 && return 0
+  info "Preparo Casse Alexa in AirPlay (la prima volta ci vuole qualche minuto)"
+  registro="$(mktemp)"
+  if compose build airplay >"$registro" 2>&1; then
+    rm -f "$registro"
+    return 0
+  fi
+  tail -n 15 "$registro" | sed 's/^/      /'
+  rm -f "$registro"
+  avviso "Non riesco a preparare Casse Alexa in AirPlay: lo spengo. Riprova da Impostazioni → Casa."
+  scrivi_env WITH_AIRPLAY no "$ENV_FILE"
+  configuratore_genera
+}
+
 applica() {
   # si rifà tutto: un piano rimasto da un cambio di impostazioni non serve più
   rm -f "$MEDIABOX_DIR/generato/impostazioni.piano"
@@ -221,6 +241,7 @@ applica() {
   scarica_immagini
   info "Preparo Cerca"
   costruisci_cerca || errore "Non riesco a preparare Cerca." "Controlla la connessione a Internet e riprova."
+  costruisci_airplay
   titolo "Avvio i servizi"
   richiedi_disco_media
   ripristina_volumi_trasloco
@@ -254,6 +275,7 @@ applica_necessario() {
   titolo "Applico le modifiche"
   richiedi_disco_media
   scarica_mancanti
+  costruisci_airplay
   if [[ "$prepara" == "si" ]]; then
     compose run --rm --remove-orphans -T configuratore prepara
   fi

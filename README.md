@@ -901,7 +901,7 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
 
 ## Casa: mediabox come server di casa
 
-Oltre a film e musica, mediabox può tenere acceso qualche programma utile per la casa. Sono tutti **spenti** finché non li accendi: un PC che si aggiorna non cambia niente.
+Oltre a film e musica, mediabox può tenere acceso qualche programma utile per la casa. Sono **spenti** finché non li accendi, tranne **Casse Alexa in AirPlay**, che è acceso di base (su Linux) ma non fa niente finché non lo colleghi.
 
 Si accendono dal telefono: **`http://mediabox.local/impostazioni` → Casa**, spunta il programma e premi **Salva e applica**. mediabox scarica e avvia solo quello, lo prepara e ti manda una **notifica** con l'indirizzo e il primo passo. Sotto ogni programma acceso, nella stessa pagina, ci sono i **primi passi** in ordine. Spegnendolo, i suoi dati restano (anche nel backup): riaccendendolo ritrovi tutto.
 
@@ -1010,7 +1010,7 @@ Le password e i token stanno solo nel file `.env` del PC, mai nel codice di medi
 
 **Cosa fa.** Ogni Echo che scegli diventa una cassa AirPlay 2: la trovi nel menu AirPlay di iPhone, iPad e Mac, da qualsiasi app. Usa [alexa-via-airplay](https://github.com/btreitz/alexa-via-airplay) (licenza MIT), costruito dal codice fermo a una versione precisa (`AIRPLAY_SORGENTE`): non si aggiorna da solo.
 
-**Come si accende.** *Impostazioni → Casa → Casse Alexa in AirPlay*. La prima volta si costruisce il programma: qualche minuto.
+**Come si accende.** È già acceso; per spegnerlo: *Impostazioni → Casa → Casse Alexa in AirPlay*. La prima volta si costruisce il programma: qualche minuto. Se la costruzione non riesce, mediabox spegne solo questo modulo e va avanti con il resto: riaccendilo da lì per riprovare.
 
 **Primi passi.**
 
