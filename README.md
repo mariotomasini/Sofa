@@ -901,7 +901,7 @@ Apri **Pannello → Assistente** da casa o con Tailscale. L’indirizzo predefin
 
 ## Casa: mediabox come server di casa
 
-Oltre a film e musica, mediabox può tenere acceso qualche programma utile per la casa. Sono tutti **spenti** finché non li accendi: un PC che si aggiorna non cambia niente.
+Oltre a film e musica, mediabox può tenere acceso qualche programma utile per la casa. Sono **spenti** finché non li accendi, tranne **Casse Alexa in AirPlay**, che è acceso di base (su Linux) ma non fa niente finché non lo colleghi.
 
 Si accendono dal telefono: **`http://mediabox.local/impostazioni` → Casa**, spunta il programma e premi **Salva e applica**. mediabox scarica e avvia solo quello, lo prepara e ti manda una **notifica** con l'indirizzo e il primo passo. Sotto ogni programma acceso, nella stessa pagina, ci sono i **primi passi** in ordine. Spegnendolo, i suoi dati restano (anche nel backup): riaccendendolo ritrovi tutto.
 
@@ -912,8 +912,9 @@ Si accendono dal telefono: **`http://mediabox.local/impostazioni` → Casa**, sp
 | evcc | carica l'auto con il surplus del fotovoltaico | `http://mediabox.local:7070` | ~80 MB |
 | n8n | automazioni tra i tuoi servizi, con notifiche sul telefono | `http://mediabox.local:5678` | ~400 MB |
 | Speedtest Tracker | un test della linea ogni ora, con avviso se va piano | `http://mediabox.local:8099` | ~150 MB |
+| Casse Alexa in AirPlay | gli Echo nel menu AirPlay di iPhone e Mac | `http://mediabox.local:8098` | ~120 MB |
 
-Si aprono solo da casa o con Tailscale (nessuna porta da aprire sul router). Ognuno ha la sua porta perché non funziona sotto un percorso di mediabox; gli indirizzi brevi `http://mediabox.local/adguard`, `/casa`, `/evcc`, `/n8n`, `/speedtest` ti portano lì. n8n e Speedtest Tracker girano "in sottofondo": se il PC è impegnato, Cerca, Jellyfin e il Pannello hanno la precedenza; Home Assistant ed evcc restano sempre pronti. Nel **Pannello** trovi **Casa e automazioni** e, sotto **Sistema**, gli strumenti di rete. **Pannello completo** contiene anche i widget. Su un PC con poca memoria la pagina avvisa prima di accendere Home Assistant o n8n. Su Windows AdGuard Home e Home Assistant non ci sono (servono la rete del PC e la porta 53).
+Le pagine si aprono solo da casa o con Tailscale (nessuna porta da aprire sul router; solo le casse Alexa usano un tunnel, per il flusso audio). Ognuno ha la sua porta perché non funziona sotto un percorso di mediabox; gli indirizzi brevi `http://mediabox.local/adguard`, `/casa`, `/evcc`, `/n8n`, `/speedtest`, `/airplay` ti portano lì. n8n e Speedtest Tracker girano "in sottofondo": se il PC è impegnato, Cerca, Jellyfin e il Pannello hanno la precedenza; Home Assistant ed evcc restano sempre pronti. Nel **Pannello** trovi **Casa e automazioni** e, sotto **Sistema**, gli strumenti di rete. **Pannello completo** contiene anche i widget. Su un PC con poca memoria la pagina avvisa prima di accendere Home Assistant o n8n. Su Windows AdGuard Home, Home Assistant e le casse Alexa in AirPlay non ci sono (servono la rete del PC e la porta 53).
 
 Le password e i token stanno solo nel file `.env` del PC, mai nel codice di mediabox. La pagina delle impostazioni non li mostra mai: un campo vuoto vuol dire "tieni quello di adesso".
 
@@ -1004,6 +1005,29 @@ Le password e i token stanno solo nel file `.env` del PC, mai nel codice di medi
 2. Per i numeri nel Pannello: profilo → **API Tokens** → crea un token con permesso *read* e incollalo in *Impostazioni → Casa → Token di Speedtest Tracker*.
 
 **Problemi comuni.** La soglia e il canale delle notifiche li tiene allineati mediabox: se li cambi dalla pagina di Speedtest Tracker, al prossimo *Salva e applica* tornano quelli delle impostazioni di mediabox.
+
+### Casse Alexa in AirPlay
+
+**Cosa fa.** Ogni Echo che scegli diventa una cassa AirPlay 2: la trovi nel menu AirPlay di iPhone, iPad e Mac, da qualsiasi app. Usa [alexa-via-airplay](https://github.com/btreitz/alexa-via-airplay) (licenza MIT), costruito dal codice fermo a una versione precisa (`AIRPLAY_SORGENTE`): non si aggiorna da solo.
+
+**Come si accende.** È già acceso; per spegnerlo: *Impostazioni → Casa → Casse Alexa in AirPlay*. La prima volta si costruisce il programma: qualche minuto. Se la costruzione non riesce, mediabox spegne solo questo modulo e va avanti con il resto: riaccendilo da lì per riprovare.
+
+**Primi passi.**
+
+1. Su dash.cloudflare.com → **Zero Trust → Networks → Tunnels** crea un tunnel di tipo *Cloudflared*. Incolla il token in *Impostazioni → Casa → Token del tunnel Cloudflare*, poi **Salva e applica**.
+2. Nel tunnel aggiungi un **Public hostname**, es. `airplay.iltuodominio.it` (un solo livello, se no il certificato gratuito non vale), tipo **HTTP**, indirizzo `127.0.0.1:8095`. Non indicare mai la porta 8098: quella pagina non ha password.
+3. Apri `http://mediabox.local:8098` e segui i quattro passi: indirizzo pubblico, accesso ad Amazon, skill privata da incollare nella console Alexa, scelta degli Echo.
+4. Sull'iPhone, con la Wi-Fi di casa: **Centro di Controllo → AirPlay** e scegli l'Echo.
+
+**Sicurezza.** Da Internet si raggiunge solo il flusso audio, e solo con un link firmato valido 60 secondi, dall'indirizzo di casa e mentre stai ascoltando. L'accesso ad Amazon resta nel volume `airplay_dati`, quindi anche nei backup: trattali come una password.
+
+**Limiti.** Ritardo da 1 a 4 secondi (non adatto ai video). Le coppie stereo e i gruppi creati nell'app Alexa non funzionano. Usa un'API di Amazon non ufficiale, che può cambiare senza preavviso.
+
+**Problemi comuni.**
+
+- *"Another mDNS responder" in Diagnostics*: è quello che fa funzionare `mediabox.local`. Di solito convivono; conta solo se gli Echo non compaiono.
+- *Gli Echo non compaiono*: iPhone e PC devono essere sulla stessa rete di casa; da fuori con Tailscale AirPlay non funziona.
+- *L'Echo dice che c'è un problema*: controlla l'indirizzo pubblico nella pagina e che il tunnel sia collegato su Cloudflare.
 
 ---
 

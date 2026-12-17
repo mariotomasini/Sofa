@@ -47,7 +47,7 @@ GRUPPI = {
     "AGGIORNAMENTI_AUTOMATICI": "pc", "WITH_BESZEL": "pc", "WITH_FLARESOLVERR": "pc",
     "WITH_UNPACKERR": "pc",
     "WITH_ADGUARD": "casa", "WITH_HOMEASSISTANT": "casa", "WITH_EVCC": "casa", "WITH_N8N": "casa",
-    "WITH_SPEEDTEST": "casa",
+    "WITH_SPEEDTEST": "casa", "WITH_AIRPLAY": "casa",
 }
 TITOLI_VOCI = {
     "WITH_AI": ("Chat locale con Letta e Qwen", "Aggiunge le risposte AI all’assistente del Pannello. "
@@ -82,9 +82,11 @@ TITOLI_VOCI = {
     "WITH_N8N": ("Automazioni (n8n)", "Flussi automatici tra i tuoi servizi, con le notifiche sul telefono."),
     "WITH_SPEEDTEST": ("Velocità di Internet (Speedtest Tracker)",
                        "Un test ogni ora e un avviso se la linea va piano. Spegnendolo i dati restano nel backup."),
+    "WITH_AIRPLAY": ("Casse Alexa in AirPlay",
+                     "Gli Echo compaiono nel menu AirPlay di iPhone e Mac. Serve un tunnel Cloudflare (gratis)."),
 }
-# Solo Linux: AdGuard usa il DNS del PC, Home Assistant la rete del PC
-SOLO_LINUX = {"WITH_SONOS", "WITH_ADGUARD", "WITH_HOMEASSISTANT"}
+# Solo Linux: AdGuard usa il DNS del PC, Home Assistant e AirPlay la rete del PC
+SOLO_LINUX = {"WITH_SONOS", "WITH_ADGUARD", "WITH_HOMEASSISTANT", "WITH_AIRPLAY"}
 # Scelte di sistema su Windows, applicate dall'installer
 VOCI_WINDOWS = {
     "WIN_RINOMINA_PC": ("Chiama il PC \"MEDIABOX\"",
@@ -161,6 +163,13 @@ def casa_valida(dati: dict) -> dict[str, str]:
         if len(token) > 600 or not re.fullmatch(r"[A-Za-z0-9._|:=+/-]+", token):
             raise DatiNonValidi("casa", "Il token non sembra giusto: copialo tutto, senza spazi.")
         scelte[chiave] = token
+    tunnel = str(dati.get("airplay_token") or "").strip()
+    if tunnel:
+        # Cloudflare mostra il comando intero: va bene anche quello, teniamo solo il token
+        trovato = re.search(r"eyJ[A-Za-z0-9+/_=-]{40,600}", tunnel)
+        if not trovato:
+            raise DatiNonValidi("casa", "Il token del tunnel Cloudflare inizia con eyJ: copialo tutto.")
+        scelte["AIRPLAY_TUNNEL_TOKEN"] = trovato.group(0)
     if "speedtest_soglia" in dati:
         testo = str(dati.get("speedtest_soglia") or "").strip().replace(",", ".")
         if testo:
@@ -348,6 +357,7 @@ def scelte_attuali(v: dict[str, str]) -> dict:
             "moduli": casa.descrizioni(v),
             "ha_token_impostato": bool(v.get("HA_TOKEN")),
             "speedtest_token_impostato": bool(v.get("SPEEDTEST_TOKEN")),
+            "airplay_token_impostato": bool(v.get("AIRPLAY_TUNNEL_TOKEN")),
             "speedtest_soglia": v.get("SPEEDTEST_SOGLIA_MBPS", ""),
             "seriale": v.get("EVCC_SERIALE") or v.get("SERIALE_RILEVATA", ""),
         },

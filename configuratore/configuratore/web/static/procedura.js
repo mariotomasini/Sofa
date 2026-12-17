@@ -76,6 +76,7 @@ function datiModulo() {
     telegram: { api_id: $("tg-api-id").value, api_hash: $("tg-api-hash").value, telefono: $("tg-telefono").value },
     casa: {
       ha_token: $("ha-token") ? $("ha-token").value : "",
+      airplay_token: $("airplay-token") ? $("airplay-token").value : "",
       speedtest_token: $("speedtest-token") ? $("speedtest-token").value : "",
       ...($("speedtest-soglia") ? { speedtest_soglia: $("speedtest-soglia").value } : {}),
     },

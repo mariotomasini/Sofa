@@ -90,6 +90,7 @@ volumes:
   homeassistant_config:
   evcc_dati:
   speedtest_config:
+  airplay_dati:
 
 x-utente: &utente
   PUID: "{{ PUID }}"
@@ -862,6 +863,45 @@ services:
       test: ["CMD", "curl", "-fsS", "-m", "10", "-o", "/dev/null", "http://127.0.0.1:80/"]
       start_period: 180s
 {%- endif %}
+{%- if airplay %}
+
+  # Casa — Casse Alexa in AirPlay: un ricevitore AirPlay 2 per ogni Echo. Usa la rete del PC (mDNS e
+  # UDP 319/320). Pagina: http://{{ NOME_HOST }}:{{ airplay_porta }}. L'audio esce solo dal tunnel.
+  # Priorità normale: se resta indietro, la musica si interrompe.
+  airplay:
+    image: "{{ IMG_AIRPLAY }}"
+    build:
+      context: "{{ AIRPLAY_SORGENTE }}"
+    restart: unless-stopped
+    network_mode: host
+    # un nome suo: con quello del PC il suo avahi e quello di mediabox.local si contenderebbero il nome
+    hostname: mediabox-airplay
+    cap_add: [SYS_NICE]
+    environment:
+      TZ: "{{ TZ }}"
+      UI_PORT: "{{ airplay_porta }}"
+      PUBLIC_BIND: "127.0.0.1"
+      PUBLIC_PORT: "{{ airplay_audio_porta }}"
+    volumes:
+      - airplay_dati:/data
+    labels: *custodito
+    healthcheck:
+      <<: *controllo
+      test: ["CMD", "node", "--disable-warning=ExperimentalWarning", "src/healthcheck.ts"]
+      start_period: 120s
+{%- if airplay_tunnel %}
+
+  # Il tunnel Cloudflare: nessuna porta aperta sul router. Da fuori arriva solo alla porta
+  # dell'audio, secondo il "Public hostname" scritto su Cloudflare.
+  airplay-tunnel:
+    image: "{{ IMG_CLOUDFLARED }}"
+    restart: unless-stopped
+    network_mode: host
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: "{{ airplay_tunnel }}"
+{%- endif %}
+{%- endif %}
 
 {%- if ai %}
   # Solo Ollama può uscire per scaricare il modello. Nessuna porta pubblicata.
@@ -1143,3 +1183,4 @@ services:
       - homeassistant_config:/volumi/homeassistant_config
       - evcc_dati:/volumi/evcc_dati
       - speedtest_config:/volumi/speedtest_config
+      - airplay_dati:/volumi/airplay_dati

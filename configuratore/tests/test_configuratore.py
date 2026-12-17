@@ -685,7 +685,7 @@ def test_pagina_iniziale_con_i_numeri_dei_download(cartella):
     testo = (cartella / "generato" / "homepage" / "services.yaml").read_text()
     gruppi = {nome: voci for g in yaml.safe_load(testo) for nome, voci in g.items()}
     # in cima al Pannello il ritorno a Cerca, che è la pagina principale
-    assert list(gruppi) == ["Cerca", "Guarda", "Download", "Manutenzione"]
+    assert list(gruppi) == ["Cerca", "Guarda", "Download", "Casa", "Manutenzione"]
     torna = {n: v for voce in gruppi["Cerca"] for n, v in voce.items()}
     assert torna["Torna a Cerca"]["href"] == "/cerca/"
     download = {n: v for voce in gruppi["Download"] for n, v in voce.items()}

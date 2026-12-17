@@ -118,6 +118,7 @@ aggiorna_servizi() {
   aggiorna_ip
   configuratore_genera
   scarica_mancanti
+  costruisci_airplay
   if nel_piano cerca; then
     info "Preparo la nuova versione di Cerca (se cambiano i programmi dentro Cerca ci vogliono alcuni minuti)"
     costruisci_cerca || {

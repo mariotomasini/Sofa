@@ -69,6 +69,10 @@ SERVIZI: dict[str, tuple[str, ...]] = {
     "SPEEDTEST_PORT": (),
     "SPEEDTEST_SOGLIA_MBPS": ("speedtest",),
     "SPEEDTEST_TOKEN": (),
+    "WITH_AIRPLAY": ("airplay",),
+    "AIRPLAY_PORT": (),
+    "AIRPLAY_AUDIO_PORT": (),
+    "AIRPLAY_TUNNEL_TOKEN": (),  # solo nelle variabili del tunnel: lo ricrea Docker
     "LINGUE_AUDIO": ("radarr", "sonarr"),
     "DIMENSIONE_MAX_GB": ("radarr", "sonarr"),
     "LINGUE_SOTTOTITOLI": ("bazarr",),
@@ -94,7 +98,8 @@ NOMI = {"qbittorrent": "qBittorrent", "radarr": "Radarr", "sonarr": "Sonarr", "l
         "prowlarr": "Prowlarr", "tgarr": "Telegram (tgarr)", "bazarr": "Bazarr", "beszel": "Beszel",
         "jellyfin": "Jellyfin", "navidrome": "Navidrome", "immich": "Foto (Immich)",
         "tvheadend": "TVHeadend", "adguard": "AdGuard Home", "n8n": "n8n",
-        "homeassistant": "Home Assistant", "evcc": "evcc", "speedtest": "Speedtest Tracker"}
+        "homeassistant": "Home Assistant", "evcc": "evcc", "speedtest": "Speedtest Tracker",
+        "airplay": "Casse Alexa in AirPlay"}
 
 
 @dataclass
