@@ -216,8 +216,11 @@ costruisci_cerca() {
 # Casse Alexa in AirPlay: il programma si costruisce dal codice su GitHub. Se non riesce si spegne
 # solo questo modulo: "compose up" altrimenti si fermerebbe e resterebbero indietro tutti gli altri.
 costruisci_airplay() {
-  local immagine registro
-  immagine="$(compose config --images 2>/dev/null | sed -n '/^mediabox\/alexa-airplay:/{p;q;}')"
+  local immagini immagine registro
+  # prima tutto l'elenco, poi la ricerca: se chi cerca smette di leggere prima della fine, compose
+  # si chiude con un errore (SIGPIPE) e con "pipefail" si fermava tutto l'aggiornamento
+  immagini="$(compose config --images 2>/dev/null || true)"
+  immagine="$(sed -n '/^mediabox\/alexa-airplay:/p' <<<"$immagini" | sort -u)"
   [[ -n "$immagine" ]] || return 0
   "${DOCKER[@]}" image inspect "$immagine" >/dev/null 2>&1 && return 0
   info "Preparo Casse Alexa in AirPlay (la prima volta ci vuole qualche minuto)"

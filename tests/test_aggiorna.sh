@@ -36,7 +36,8 @@ echo "WITH_AIRPLAY=si" > "$ENV_FILE"
 presente=no costruzione=1 rigenerato=no
 finto_docker() { [[ "$presente" == si ]]; }
 DOCKER=(finto_docker)
-compose() { if [[ "$1" == config ]]; then echo "mediabox/alexa-airplay:abc"; else return "$costruzione"; fi; }
+# l'elenco continua, piano, anche dopo l'immagine cercata: come su un PC lento
+compose() { if [[ "$1" == config ]]; then echo "mediabox/alexa-airplay:abc"; sleep 0.1; echo "altro/programma:1"; sleep 0.1; echo "altro/programma:2"; else return "$costruzione"; fi; }
 configuratore_genera() { rigenerato=si; }
 costruisci_airplay >/dev/null 2>&1
 verifica "AirPlay non si costruisce: si spegne e si rigenera" \
@@ -47,6 +48,13 @@ costruzione=0 rigenerato=no
 costruisci_airplay >/dev/null 2>&1
 verifica "AirPlay si costruisce: resta acceso" \
   '[[ "$(leggi_env WITH_AIRPLAY "$ENV_FILE")" == si && "$rigenerato" == no ]]'
+
+stato_aggiornamento installo "Aggiorno…"
+segna_interrotto
+verifica "finito a metà: la pagina mostra l'errore" 'grep -q "\"fase\": \"errore\"" "$cartella/aggiornamento.stato"'
+stato_aggiornamento fatto "Aggiornato"
+segna_interrotto
+verifica "finito bene: lo stato resta" 'grep -q "\"fase\": \"fatto\"" "$cartella/aggiornamento.stato"'
 
 if ((fallimenti)); then echo "✘ $fallimenti test falliti"; exit 1; fi
 echo "✔ Test di aggiornamento"

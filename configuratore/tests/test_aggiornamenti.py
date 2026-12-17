@@ -232,3 +232,16 @@ def test_niente_di_nuovo_non_scarica(tmp_path, monkeypatch):
     client, _ = github()
     agg.installa(cartella, client)
     assert agg.scarica(cartella, client) is None and not (cartella / agg.SCARICATO).exists()
+
+
+def test_un_aggiornamento_interrotto_non_blocca_per_sempre(tmp_path):
+    import time
+
+    from configuratore import aggiornamenti as a
+
+    adesso = time.time()
+    a.scrivi_stato(tmp_path, "installo", "Aggiorno…")
+    assert a._in_corso(tmp_path, adesso)
+    assert not a._in_corso(tmp_path, adesso + a.SCADE_DOPO + 60)
+    a.scrivi_stato(tmp_path, "fatto")
+    assert not a._in_corso(tmp_path, adesso)

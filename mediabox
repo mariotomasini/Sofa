@@ -359,10 +359,12 @@ case "$comando" in
     fi ;;
   update)
     controlla_installazione; prepara_docker
+    trap segna_interrotto EXIT
     aggiorna_mediabox ;;
   aggiorna-servizi)
     # avviato da "update" con il codice nuovo
     controlla_installazione; prepara_docker
+    trap segna_interrotto EXIT
     aggiorna_servizi ;;
   aggiorna-automatico)
     # avviato ogni notte dal timer di systemd
