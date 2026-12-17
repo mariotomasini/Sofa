@@ -37,6 +37,7 @@ MEMORIA_MB = {
     "WITH_EVCC": 80,
     "WITH_ADGUARD": 80,
     "WITH_SPEEDTEST": 150,
+    "WITH_AIRPLAY": 120,
 }
 # Quelli che la modalità leggera spegne (Serie TV e Anime restano come li hai scelti)
 DA_SPEGNERE = {

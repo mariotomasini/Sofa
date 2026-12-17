@@ -47,6 +47,7 @@ def _configura(imp: Impostazioni, solo: set[str] | None = None) -> int:
     from .riepilogo import Esito, stampa_riepilogo
     from .servizi import (
         adguard,
+        airplay,
         bazarr,
         beszel,
         evcc,
@@ -99,9 +100,12 @@ def _configura(imp: Impostazioni, solo: set[str] | None = None) -> int:
         passi.append(("n8n", n8n.configura))
     if imp.speedtest:
         passi.append(("Speedtest Tracker", speedtest.configura))
+    if imp.airplay:
+        passi.append(("Casse Alexa in AirPlay", airplay.configura))
     if solo is not None:
         codici = {"Telegram (tgarr)": "tgarr", "Foto (Immich)": "immich", "AdGuard Home": "adguard",
-                  "Home Assistant": "homeassistant", "Speedtest Tracker": "speedtest"}
+                  "Home Assistant": "homeassistant", "Speedtest Tracker": "speedtest",
+                  "Casse Alexa in AirPlay": "airplay"}
         passi = [(nome, f) for nome, f in passi if codici.get(nome, nome.lower()) in solo]
         if not passi:
             return 0

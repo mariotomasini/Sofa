@@ -1,4 +1,5 @@
-"""I moduli "Casa": AdGuard Home, Home Assistant, evcc, n8n e Speedtest Tracker.
+"""I moduli "Casa": AdGuard Home, Home Assistant, evcc, n8n, Speedtest Tracker
+e le casse Alexa in AirPlay.
 
 Qui c'è quello che serve a tutti: gli indirizzi, i "primi passi" (gli stessi nella pagina
 delle impostazioni, nella notifica sul telefono e nel riepilogo) e la notifica ntfy che
@@ -36,6 +37,7 @@ MODULI: dict[str, Modulo] = {
     "evcc": Modulo("evcc", "WITH_EVCC", "evcc", "EVCC_PORT", "7070", "/evcc"),
     "n8n": Modulo("n8n", "WITH_N8N", "n8n", "N8N_PORT", "5678", "/n8n"),
     "speedtest": Modulo("speedtest", "WITH_SPEEDTEST", "Speedtest Tracker", "SPEEDTEST_PORT", "8099", "/speedtest"),
+    "airplay": Modulo("airplay", "WITH_AIRPLAY", "Casse Alexa in AirPlay", "AIRPLAY_PORT", "8098", "/airplay", True),
 }
 
 
@@ -150,7 +152,26 @@ def primi_passi(v: dict[str, str], codice: str) -> list[str]:
             "(permesso \"read\") e incollalo qui in \"Token di Speedtest Tracker\".",
             "Quando non ti serve più, spegnilo da qui: i risultati restano nel backup.",
         ]
+    if codice == "airplay":
+        return [
+            "Su dash.cloudflare.com → Zero Trust → Networks → Tunnels crea un tunnel (tipo Cloudflared), copia il "
+            "token e incollalo qui sotto in \"Token del tunnel Cloudflare\", poi Salva e applica.",
+            "Nello stesso tunnel aggiungi un Public hostname, es. airplay.iltuodominio.it (un solo livello), tipo "
+            f"HTTP, indirizzo 127.0.0.1:{porta_audio(v)}. Non aprirlo nel browser prima di averlo creato.",
+            f"Apri {indirizzo(v, codice)} e segui i quattro passi: indirizzo pubblico, accesso ad Amazon "
+            "(scegli Amazon.it), skill privata da incollare nella console Alexa, scelta degli Echo.",
+            "L'avviso su un altro \"mDNS responder\" in Diagnostics è normale: è quello di mediabox.local. "
+            "Conta solo se gli Echo non compaiono sull'iPhone.",
+            "Sull'iPhone, con la Wi-Fi di casa: Centro di Controllo → AirPlay → scegli l'Echo. "
+            "L'audio arriva con 1-4 secondi di ritardo: va bene per la musica, non per i video.",
+        ]
     return []
+
+
+def porta_audio(v: dict[str, str]) -> str:
+    """La porta dell'audio per le casse Alexa: ci arriva solo il tunnel, da questo PC."""
+    valore = (v.get("AIRPLAY_AUDIO_PORT") or "").strip()
+    return valore if valore.isdigit() and 0 < int(valore) < 65536 else "8095"
 
 
 def descrizioni(v: dict[str, str]) -> dict[str, dict]:

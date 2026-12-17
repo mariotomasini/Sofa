@@ -15,7 +15,7 @@ from configuratore.genera import genera
 from configuratore.impostazioni import Impostazioni, leggi_env
 from configuratore.messaggi import ErroreMediabox
 from configuratore.riepilogo import Esito
-from configuratore.servizi import adguard, casa, homeassistant, speedtest
+from configuratore.servizi import adguard, airplay, casa, homeassistant, speedtest
 
 RADICE = Path(__file__).parents[2]
 TUTTI = ("WITH_ADGUARD=si\nWITH_HOMEASSISTANT=si\nWITH_EVCC=si\nWITH_N8N=si\nWITH_SPEEDTEST=si\n"
@@ -149,9 +149,10 @@ def test_impostazioni_casa_dal_telefono(web):
     from configuratore.web import procedura as p
 
     scelte = p.scelte_attuali(leggi_env(web / ".env"))
-    assert set(scelte["casa"]["moduli"]) == {"adguard", "homeassistant", "evcc", "n8n", "speedtest"}
+    assert set(scelte["casa"]["moduli"]) == {"adguard", "homeassistant", "evcc", "n8n", "speedtest", "airplay"}
     casa_voci = {v["chiave"] for v in scelte["voci"] if v["gruppo"] == "casa"}
-    assert casa_voci == {"WITH_ADGUARD", "WITH_HOMEASSISTANT", "WITH_EVCC", "WITH_N8N", "WITH_SPEEDTEST"}
+    assert casa_voci == {"WITH_ADGUARD", "WITH_HOMEASSISTANT", "WITH_EVCC", "WITH_N8N", "WITH_SPEEDTEST",
+                         "WITH_AIRPLAY"}
     cosa = p.salva_impostazioni(web, {"voci": {"WITH_HOMEASSISTANT": True, "WITH_SPEEDTEST": True},
                                       "casa": {"ha_token": "eyJ.abc-def_1", "speedtest_soglia": "50",
                                                "speedtest_token": ""}})
@@ -444,3 +445,61 @@ def test_https_voce_privato(monkeypatch):
     chiamate.clear()
     assert configura("attiva", "8081", ["tailscale"]) == "occupato"
     assert len(chiamate) == 2
+
+
+# --- Casse Alexa in AirPlay ------------------------------------------------------------------
+
+TOKEN_TUNNEL = "eyJ" + "a1B2" * 20 + "=="
+
+
+def test_airplay_spento_di_base_ma_nel_backup(cartella):
+    assert leggi_env(cartella / ".env.example")["WITH_AIRPLAY"] == "no"
+    compose, caddy, _ = _genera(cartella, f"AIRPLAY_TUNNEL_TOKEN={TOKEN_TUNNEL}\n")
+    assert "airplay" not in compose["services"] and "airplay-tunnel" not in compose["services"]
+    assert "/airplay" not in caddy and "airplay_dati" in compose["volumes"]
+    assert "airplay_dati:/volumi/airplay_dati" in compose["services"]["configuratore"]["volumes"]
+
+
+def test_airplay_acceso(cartella):
+    compose, caddy, servizi = _genera(cartella, TUTTI + "WITH_AIRPLAY=si\n")
+    a = compose["services"]["airplay"]
+    assert a["network_mode"] == "host" and a["hostname"] != "mediabox"
+    # versione precisa, non "l'ultima"
+    commit = a["build"]["context"].split("#")[1]
+    assert len(commit) == 40 and a["image"] == f"mediabox/alexa-airplay:{commit[:7]}"
+    # l'audio ascolta solo sul PC e nessuna porta si scontra con gli altri programmi
+    ambiente = a["environment"]
+    assert ambiente["PUBLIC_BIND"] == "127.0.0.1"
+    usate = {str(p).split(":")[0] for p in compose["services"]["caddy"]["ports"]}
+    assert not {ambiente["UI_PORT"], ambiente["PUBLIC_PORT"]} & usate
+    assert ambiente["UI_PORT"] != ambiente["PUBLIC_PORT"]
+    assert "redir /airplay http://{host}:8098/" in caddy and "Casse Alexa" in servizi
+    # senza token niente tunnel
+    assert "airplay-tunnel" not in compose["services"]
+    compose, _, _ = _genera(cartella, f"AIRPLAY_TUNNEL_TOKEN={TOKEN_TUNNEL}\n")
+    tunnel = compose["services"]["airplay-tunnel"]
+    assert tunnel["environment"]["TUNNEL_TOKEN"] == TOKEN_TUNNEL
+    assert TOKEN_TUNNEL not in str(tunnel["command"])  # non si vede nell'elenco dei processi
+    compose, _, _ = _genera(cartella, "PIATTAFORMA=windows\n")
+    assert "airplay" not in compose["services"] and "airplay-tunnel" not in compose["services"]
+
+
+def test_token_del_tunnel_dalla_pagina(web):
+    from configuratore.web import procedura as p
+
+    p.salva_impostazioni(web, {"casa": {"airplay_token": f"sudo cloudflared service install {TOKEN_TUNNEL}"}})
+    env = leggi_env(web / ".env")
+    assert env["AIRPLAY_TUNNEL_TOKEN"] == TOKEN_TUNNEL
+    scelte = p.scelte_attuali(env)
+    assert scelte["casa"]["airplay_token_impostato"] and TOKEN_TUNNEL not in json.dumps(scelte)
+    with pytest.raises(p.DatiNonValidi):
+        p.salva_impostazioni(web, {"casa": {"airplay_token": "sbagliato"}})
+
+
+def test_configura_airplay(cartella, tmp_path, monkeypatch):
+    chiamate = []
+    monkeypatch.setattr(airplay, "attendi", lambda nome, url, timeout: chiamate.append(url))
+    esito = Esito()
+    airplay.configura(_imp(cartella, "WITH_AIRPLAY=si\n"), esito, tmp_path)
+    assert chiamate == ["http://172.28.64.1:8098/api/health"]
+    assert any("tunnel" in x for x in esito.cose_da_fare)

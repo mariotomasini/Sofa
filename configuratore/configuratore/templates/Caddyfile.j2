@@ -111,7 +111,7 @@
 {%- if casa %}
 	# Casa: ogni modulo ha la sua porta (non sanno stare sotto un percorso); qui solo il rimando
 {%- endif %}
-{%- for attivo_m, perc, porta_m in [(adguard, "/adguard", adguard_porta), (homeassistant, "/casa", "8123"), (evcc, "/evcc", evcc_porta), (n8n, "/n8n", n8n_porta), (speedtest, "/speedtest", speedtest_porta)] if attivo_m %}
+{%- for attivo_m, perc, porta_m in [(adguard, "/adguard", adguard_porta), (homeassistant, "/casa", "8123"), (evcc, "/evcc", evcc_porta), (n8n, "/n8n", n8n_porta), (speedtest, "/speedtest", speedtest_porta), (airplay, "/airplay", airplay_porta)] if attivo_m %}
 	redir {{ perc }} http://{host}:{{ porta_m }}/ 302
 	redir {{ perc }}/ http://{host}:{{ porta_m }}/ 302
 {%- endfor %}
@@ -175,7 +175,7 @@
 	redir /foto http://{host}:{{ foto_porta }}/ 302
 	redir /foto/ http://{host}:{{ foto_porta }}/ 302
 {%- endif %}
-{%- for attivo_m, perc, porta_m in [(adguard, "/adguard", adguard_porta), (homeassistant, "/casa", "8123"), (evcc, "/evcc", evcc_porta), (n8n, "/n8n", n8n_porta), (speedtest, "/speedtest", speedtest_porta)] if attivo_m %}
+{%- for attivo_m, perc, porta_m in [(adguard, "/adguard", adguard_porta), (homeassistant, "/casa", "8123"), (evcc, "/evcc", evcc_porta), (n8n, "/n8n", n8n_porta), (speedtest, "/speedtest", speedtest_porta), (airplay, "/airplay", airplay_porta)] if attivo_m %}
 	redir {{ perc }} http://{host}:{{ porta_m }}/ 302
 	redir {{ perc }}/ http://{host}:{{ porta_m }}/ 302
 {%- endfor %}

@@ -209,7 +209,11 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         speedtest_porta=imp.porta("SPEEDTEST_PORT", "8099"),
         speedtest_token=imp.get("SPEEDTEST_TOKEN").strip(),
         speedtest_soglia=f"{casa.soglia_speedtest(imp.valori):g}",
-        casa=imp.adguard or imp.n8n or imp.homeassistant or imp.evcc or imp.speedtest,
+        airplay=imp.airplay,
+        airplay_porta=imp.porta("AIRPLAY_PORT", "8098"),
+        airplay_audio_porta=imp.porta("AIRPLAY_AUDIO_PORT", "8095"),
+        airplay_tunnel=imp.get("AIRPLAY_TUNNEL_TOKEN").strip(),
+        casa=imp.adguard or imp.n8n or imp.homeassistant or imp.evcc or imp.speedtest or imp.airplay,
         tailscale_socket=not imp.windows,
         gateway=gateway(imp.get("SUBNET", "172.28.64.0/24")),
         tv=imp.dvb or bool(imp.hdhomerun),
@@ -218,7 +222,7 @@ def contesto(imp: Impostazioni, cartella_generato: Path) -> dict:
         porta_principale=porta_nell_indirizzo(imp.get("HTTP_PORT", "80")),
     )
     moduli = ("sonarr", "lidarr", "navidrome", "soulseek", "sonos", "immich", "bazarr", "flaresolverr", "unpackerr",
-              "vpn", "beszel", "tgarr", "adguard", "homeassistant", "evcc", "speedtest", "tv")
+              "vpn", "beszel", "tgarr", "adguard", "homeassistant", "evcc", "speedtest", "airplay", "tv")
     valori["moduli_assistente"] = ", ".join(nome for nome in moduli if valori[nome])
     valori["chiave_libreria"] = hashlib.sha256(("libreria:" + valori["hash_password"]).encode()).hexdigest()
     valori["chiave_voce"] = hashlib.sha256(("voce:" + valori["hash_password"]).encode()).hexdigest()

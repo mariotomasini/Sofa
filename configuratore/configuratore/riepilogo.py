@@ -169,6 +169,8 @@ def stampa_riepilogo(imp: Impostazioni, esito: Esito) -> None:
         attivi.append("n8n (automazioni)")
     if imp.speedtest:
         attivi.append("Speedtest Tracker (velocità di Internet ogni ora)")
+    if imp.airplay:
+        attivi.append("Casse Alexa in AirPlay (gli Echo nel menu AirPlay di iPhone e Mac)")
     if imp.hdhomerun:
         attivi.append(f"HDHomeRun ({imp.hdhomerun})")
     for a in attivi:

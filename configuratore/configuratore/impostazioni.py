@@ -256,6 +256,11 @@ class Impostazioni:
     def speedtest(self) -> bool:
         return _si(self.get("WITH_SPEEDTEST", "no"))
 
+    @property
+    def airplay(self) -> bool:
+        """Gli Echo come casse AirPlay: serve la rete del PC (mDNS), quindi solo Linux."""
+        return _si(self.get("WITH_AIRPLAY", "no")) and not self.windows
+
     def porta(self, chiave: str, predefinita: str) -> str:
         valore = self.get(chiave, predefinita).strip()
         return valore if valore.isdigit() and 0 < int(valore) < 65536 else predefinita
