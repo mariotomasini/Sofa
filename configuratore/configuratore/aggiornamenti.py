@@ -190,6 +190,7 @@ OGNI = 60  # secondi tra un controllo e l'altro
 CONTROLLO_COMPLETO_OGNI = 3600  # una volta all'ora anche le Release (non cambiano il ramo main)
 OSSERVATO = "generato/controllo-aggiornamenti.json"
 FASI_IN_CORSO = ("in_attesa", "controllo", "scarico", "installo")
+SCADE_DOPO = 6 * 3600  # un aggiornamento "in corso" da più di 6 ore si è interrotto
 FLAG_AGGIORNA = ".da-aggiornare"
 FLAG_APPLICA = ".da-applicare"
 
@@ -223,6 +224,16 @@ def avvia_aggiornamento(cartella: Path, motivo: str) -> None:
         (cartella / FLAG_APPLICA).write_text(leggi_env(cartella / ".env").get("MEDIA_DIR", ""), encoding="utf-8")
 
 
+def _in_corso(cartella: Path, adesso: float) -> bool:
+    stato = leggi_stato(cartella)
+    if stato.get("fase") not in FASI_IN_CORSO:
+        return False
+    try:
+        return adesso - dt.datetime.fromisoformat(stato.get("quando") or "").timestamp() < SCADE_DOPO
+    except ValueError:
+        return True
+
+
 def un_controllo(cartella: Path, client: httpx.Client, adesso: float) -> str:
     """Un giro del controllo. Restituisce cosa ha fatto: "spento", "occupato", "uguale",
     "nessuna", "gia_chiesto", "avviato" o "errore".
@@ -235,7 +246,7 @@ def un_controllo(cartella: Path, client: httpx.Client, adesso: float) -> str:
     """
     if not automatici_attivi(cartella):
         return "spento"
-    if (cartella / FLAG_AGGIORNA).exists() or leggi_stato(cartella).get("fase") in FASI_IN_CORSO:
+    if (cartella / FLAG_AGGIORNA).exists() or _in_corso(cartella, adesso):
         return "occupato"
     osservato = _leggi_osservato(cartella)
     intestazioni = {"If-None-Match": osservato["etag"]} if osservato.get("etag") else {}

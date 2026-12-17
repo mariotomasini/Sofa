@@ -29,6 +29,14 @@ stato_aggiornamento() {
     > "$MEDIABOX_DIR/aggiornamento.stato"
 }
 
+# All'uscita dello script: se è finito a metà (la fase è ancora "in corso") la pagina deve dirlo.
+# Se no resta per sempre su "Aggiorno…" e i controlli automatici pensano che stia ancora lavorando.
+segna_interrotto() {
+  if grep -qE '"fase": "(in_attesa|controllo|scarico|installo)"' "$MEDIABOX_DIR/aggiornamento.stato" 2>/dev/null; then
+    stato_aggiornamento errore "L'aggiornamento si è interrotto: riprova con Aggiorna ora."
+  fi
+}
+
 # Il controllo e il download li fa il configuratore (la stessa logica su Linux e Windows).
 # Codici: 0 = c'è una versione nuova / installata, 3 = niente di nuovo, altro = errore
 configuratore_aggiornamento() {
