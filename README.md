@@ -683,13 +683,15 @@ L'installer cerca da solo un tuner:
 
 ### Canali gratuiti su Internet
 
-Anche senza antenna, nella TV in diretta di Jellyfin trovi i **canali italiani gratuiti in chiaro** che le emittenti trasmettono anche su Internet (Rai, Mediaset, La7, molte locali). L'elenco è quello pubblico di [iptv-org](https://github.com/iptv-org/iptv), che raccoglie solo i flussi pubblicati dalle emittenti; Cerca lo scarica una volta al giorno e lo mette **in ordine come sul televisore**:
+Anche senza antenna, nella TV in diretta di Jellyfin trovi i **canali italiani gratuiti in chiaro** che le emittenti trasmettono anche su Internet (Rai, Mediaset, La7, molte locali). Cerca aggiorna ogni giorno gli elenchi di [iptv-org](https://github.com/iptv-org/iptv). Per i nazionali italiani li integra con le dirette delle emittenti elencate da [Nanobuo](https://github.com/Nanobuo/iptv-italia). I canali sono **in ordine come sul televisore**.
 
 - **1–99**: i nazionali con il loro numero del digitale terrestre (1 Rai 1, 2 Rai 2, 3 Rai 3, 4 Rete 4, 5 Canale 5, 6 Italia 1, 7 La7, 8 TV8, 9 Nove, 20, 21 Rai 4, 22 Iris…). I numeri dei canali che non ci sono restano vuoti;
 - **dal 100**: tutti gli altri canali, anche le locali, in ordine alfabetico;
 - **dal 700**: le radio che trasmettono anche in video (RTL 102.5, Radio Zeta…).
 
-Ogni canale compare una volta sola, nella versione migliore, con il nome pulito ("Canale 5", non "Canale 5 HD (1080p) [Geo-blocked]"). Jellyfin non mostra i canali divisi in cartelle: i blocchi di numeri fanno da gruppi. Alcuni canali possono non funzionare o cambiare indirizzo: l'elenco si aggiorna da solo.
+Ogni canale compare una sola volta. Quando apri un nazionale italiano con più sorgenti, Cerca controlla la playlist video dalla rete di casa. Se non risponde, è vuota o rimanda a una variante non disponibile, prova un altro indirizzo dello stesso canale. Jellyfin riceve il video direttamente dalla sorgente scelta. Se la diretta si interrompe durante la visione, riapri il canale per ripetere il controllo. Alcune trasmissioni sono disponibili solo in Italia o solo sulle app delle emittenti.
+
+Se compaiono i canali ma parte solo una diretta, aggiorna le sorgenti in **Jellyfin → Pannello di controllo → TV in diretta → Aggiorna dati guida**. Attendi che finisca e riapri un canale. Per verificare se è stata usata una riserva, esegui `mediabox logs cerca` e cerca il numero del canale. Per gli errori di riproduzione consulta anche il registro FFmpeg di Jellyfin.
 
 `TV_INTERNET` nel file `.env`: `si` (tutti), `nazionali` (solo 1–99), `no` per spegnerli, oppure l'indirizzo di un altro elenco M3U, che Jellyfin usa così com'è. Per la guida TV vale `EPG_XMLTV_URL` (vedi sotto).
 

@@ -402,8 +402,8 @@ def installa_plugin(jf: Jellyfin, nomi: list[str]) -> list[str]:
 
 
 # Canali italiani gratuiti in chiaro trasmessi anche su Internet (Rai, Mediaset, locali…),
-# dall'elenco pubblico di iptv-org: solo flussi pubblicati dalle emittenti stesse. Cerca lo
-# rimette in ordine come sul televisore (numeri del digitale terrestre, niente doppioni).
+# Cerca tiene un solo numero per canale e sceglie la sorgente al momento della diretta.
+# Il tuner resta lo stesso anche quando cambiano le sorgenti. Serve ricaricare la guida.
 TV_INTERNET_CERCA = "http://cerca:8000/canali.m3u"
 # indirizzi usati prima per lo stesso elenco: il sintonizzatore vecchio si toglie
 TV_INTERNET_VECCHI = ("https://iptv-org.github.io/iptv/countries/", TV_INTERNET_CERCA)
@@ -510,8 +510,10 @@ def imposta_tv(jf: Jellyfin, imp: Impostazioni, esito) -> None:
     if imp.hdhomerun or imp.dvb or tv_internet:
         try:
             jf.post("/ScheduledTasks/Running/" + _id_task_guida(jf), "aggiornare la guida TV")
+            info("Chiesto a Jellyfin di aggiornare canali e guida TV")
         except (ErroreMediabox, StopIteration):
-            pass
+            avviso("Se i canali restano invariati, apri Jellyfin → Pannello di controllo → TV in diretta "
+                   "e premi Aggiorna dati guida.")
 
 
 def _id_task_guida(jf: Jellyfin) -> str:

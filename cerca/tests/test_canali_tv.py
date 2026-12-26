@@ -1,8 +1,10 @@
 """Test dei canali TV su Internet: ordine come sul televisore, niente doppioni, nomi puliti."""
 
 import asyncio
+from types import SimpleNamespace
 
 import httpx
+import pytest
 
 from app import canali_tv
 
@@ -103,7 +105,8 @@ def test_elenco_scaricato_e_riserva_se_la_fonte_non_risponde():
     archivio = ArchivioFinto()
     assert "Canale 5" in asyncio.run(prova(gestore, archivio))
     asyncio.run(prova(gestore, archivio))
-    assert len(chiamate) == 1  # la seconda volta dalla cache
+    # Una richiesta per elenco, nessuna diretta aperta. Al secondo giro tutto viene dalla cache.
+    assert sorted(chiamate) == sorted([canali_tv.fonte("si", "IT"), canali_tv.FONTE_NAZIONALI, canali_tv.FONTE_VARIANTI])
 
     rotto = ArchivioFinto()
     rotto.scaduti[canali_tv.CHIAVE_CACHE + canali_tv.fonte("si", "IT")] = ELENCO
@@ -116,3 +119,209 @@ def test_jellyfin_legge_l_elenco_senza_cookie():
 
     assert percorso_libero("/canali.m3u")
     assert not percorso_libero("/canali.m3u.bak")
+
+
+RAI = "https://mediapolis.rai.it/relinker/rai1"
+RAI_HD = "https://r.eu.cdn-redge.media/rai1/master.m3u8"
+RAI_SD = "https://d3k8wzt41aflvx.cloudfront.net/rai1/alt.m3u8"
+C5 = "https://live02-seg.msf.cdn.mediaset.net/c5/index.m3u8"
+ELENCO_IT = f'''#EXTM3U
+#EXTINF:-1 tvg-id="Rai1.it@HD" tvg-logo="https://esempio/rai.png",Rai 1 HD (1080p)
+{RAI_HD}
+#EXTINF:-1 tvg-id="Canale5.it@HD",Canale 5 HD (1080p)
+{C5}
+#EXTINF:-1,Locale
+https://esempio/locale.m3u8
+'''
+NAZIONALI = f'''#EXTM3U
+#EXTINF:-1 tvg-chno="1",Rai 1
+{RAI}
+#EXTINF:-1 tvg-chno="5",Canale 5
+{C5}
+#EXTINF:-1 tvg-chno="35",Focus
+https://live02-seg.msf.cdn.mediaset.net/focus/index.m3u8
+'''
+VARIANTI = f'''#EXTM3U
+#EXTINF:-1,Rai 1 HD (1080p)
+{RAI_HD}
+#EXTINF:-1,Rai 1 (576p)
+{RAI_SD}
+'''
+MASTER = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nvideo/index.m3u8\n"
+VIDEO = "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\n001.ts\n"
+
+
+def test_alternative_stesso_canale_senza_duplicati_o_perdita_guida():
+    canali, dirette = canali_tv._italiani(ELENCO_IT, NAZIONALI, VARIANTI, False)
+    assert [(c["numero"], c["nome"]) for c in canali] == [(1, "Rai 1"), (5, "Canale 5"), (35, "Focus"), (100, "Locale")]
+    assert canali[0]["attributi"] == {"tvg-id": "Rai1.it@HD", "tvg-logo": "https://esempio/rai.png"}
+    assert dirette["1"] == [RAI, RAI_HD, RAI_SD]
+    assert dirette["5"] == [C5]
+    assert "100" not in dirette
+
+
+def test_scartati_numero_incoerente_e_sorgente_sconosciuta():
+    errati = NAZIONALI.replace('tvg-chno="1"', 'tvg-chno="5"').replace("https://live02-seg.", "https://falso.")
+    canali, dirette = canali_tv._italiani(ELENCO_IT, errati, "", True)
+    assert [c["numero"] for c in canali] == [1, 5]
+    assert dirette == {"1": [RAI_HD], "5": [C5]}
+
+
+def test_elenco_alternativo_se_l_elenco_principale_e_giu():
+    def gestore(r):
+        if str(r.url) == canali_tv.FONTE_NAZIONALI:
+            return httpx.Response(200, text=NAZIONALI)
+        return httpx.Response(503)
+
+    async def prova():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(gestore)) as c:
+            return await canali_tv.elenco(c, ArchivioFinto(), valore="nazionali", paese="it", solo_nazionali=True)
+
+    canali = canali_tv.leggi(asyncio.run(prova()))
+    assert [v["url"] for v in canali[:2]] == [RAI, C5]
+
+
+def test_lista_200_con_html_non_sovrascrive_la_riserva():
+    archivio = ArchivioFinto()
+    chiave = canali_tv.CHIAVE_CACHE + canali_tv.FONTE_NAZIONALI
+    archivio.scaduti[chiave] = NAZIONALI
+
+    async def prova():
+        tr = httpx.MockTransport(lambda r: httpx.Response(200, text="<html>Manutenzione</html>"))
+        async with httpx.AsyncClient(transport=tr) as c:
+            return await canali_tv.elenco(c, archivio, valore="si", paese="IT", solo_nazionali=True)
+
+    assert RAI in asyncio.run(prova())
+    assert chiave not in archivio.dati
+
+
+@pytest.mark.parametrize(("valore", "paese"), [("https://esempio/mia.m3u", "IT"), ("si", "CH")])
+def test_non_cambia_liste_personali_e_altri_paesi(valore, paese):
+    chiamate = []
+
+    def gestore(r):
+        chiamate.append(str(r.url))
+        return httpx.Response(200, text=ELENCO_IT)
+
+    async def prova():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(gestore)) as c:
+            archivio = ArchivioFinto()
+            assert await canali_tv.diretta(c, archivio, 1, valore=valore, paese=paese) is None
+            return await canali_tv.elenco(c, archivio, valore=valore, paese=paese, solo_nazionali=False)
+
+    assert RAI_HD in asyncio.run(prova())
+    assert chiamate == [canali_tv.fonte(valore, paese)]
+
+
+def _scegli(gestore, urls):
+    archivio = ArchivioFinto()
+    archivio.scaduti[canali_tv.CHIAVE_DIRETTE] = {"1": urls}
+
+    async def prova():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(gestore), follow_redirects=True) as c:
+            return await canali_tv.diretta(c, archivio, 1, valore="si", paese="IT")
+
+    return asyncio.run(prova())
+
+
+def test_rimando_e_variante_relativa_senza_scaricare_video():
+    chiamate = []
+
+    def gestore(r):
+        chiamate.append(str(r.url))
+        if str(r.url) == RAI:
+            return httpx.Response(302, headers={"Location": "https://dirette.rai.it/a/master.m3u8?oggi"})
+        return httpx.Response(200, text=MASTER if "master" in r.url.path else VIDEO)
+
+    assert _scegli(gestore, [RAI, RAI_HD]) == RAI
+    assert chiamate == [RAI, "https://dirette.rai.it/a/master.m3u8?oggi", "https://dirette.rai.it/a/video/index.m3u8"]
+
+
+@pytest.mark.parametrize("problema", ["html", "403", "timeout", "variante", "rimando", "troppo_grande", "vuoto"])
+def test_ripiego_su_altra_variante_dello_stesso_canale(problema):
+    chiamate = []
+
+    def gestore(r):
+        url = str(r.url)
+        chiamate.append(url)
+        if url == RAI_HD:
+            return httpx.Response(200, text=VIDEO)
+        if url.endswith("/video/index.m3u8"):
+            return httpx.Response(404)
+        assert url == RAI
+        if problema == "403":
+            return httpx.Response(403)
+        if problema == "timeout":
+            raise httpx.ReadTimeout("tempo scaduto")
+        if problema == "rimando":
+            return httpx.Response(302, headers={"Location": "http://localhost/privato"})
+        testi = {"html": "<html>errore</html>", "variante": MASTER,
+                 "troppo_grande": VIDEO + "x" * 140000, "vuoto": "#EXTM3U"}
+        return httpx.Response(200, text=testi[problema])
+
+    assert _scegli(gestore, [RAI, RAI_HD, RAI_SD]) == RAI_HD
+    assert chiamate[0] == RAI and chiamate[-1] == RAI_HD
+
+
+def test_jellyfin_senza_cookie_un_indirizzo_per_canale_al_cambio(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.accesso import Accesso
+    from app.config import Config
+    from app.main import app
+
+    chiamate = []
+
+    def gestore(r):
+        url = str(r.url)
+        chiamate.append(url)
+        if url == RAI:
+            return httpx.Response(503)
+        testi = {canali_tv.fonte("si", "IT"): ELENCO_IT, canali_tv.FONTE_NAZIONALI: NAZIONALI,
+                 canali_tv.FONTE_VARIANTI: VARIANTI, RAI_HD: VIDEO}
+        return httpx.Response(200, text=testi[url])
+
+    servizi = SimpleNamespace(client=httpx.AsyncClient(transport=httpx.MockTransport(gestore)),
+                              archivio=ArchivioFinto(), accesso=Accesso(tmp_path),
+                              config=Config(tv_internet="si", paese="IT"))
+    monkeypatch.setattr(app.state, "servizi", servizi, raising=False)
+    c = TestClient(app, base_url="http://cerca:8000", follow_redirects=False)
+    elenco = c.get("/canali.m3u?solo=nazionali")
+    assert elenco.status_code == 200 and len(chiamate) == 3
+    voci = canali_tv.leggi(elenco.text)
+    assert [v["nome"] for v in voci] == ["Rai 1", "Canale 5", "Focus"]
+    assert voci[1]["url"] == C5
+    assert voci[0]["url"] == "http://cerca:8000/canali.m3u?diretta=1"
+    assert "cerca:8000" not in c.get("http://mediabox.local/canali.m3u").text
+    r = c.get(voci[0]["url"])
+    assert r.status_code == 307 and r.headers["location"] == RAI_HD
+    assert r.headers["cache-control"] == "no-store"
+    assert c.get(voci[0]["url"]).headers["location"] == RAI_HD  # stessa sorgente all'avvio del video
+    assert chiamate[3:] == [RAI, RAI_HD]
+    assert c.get("/canali.m3u?diretta=100").status_code == 404
+    assert c.get("/canali.m3u?diretta=https://esempio").status_code == 422
+    servizi.config = Config(tv_internet="no", paese="IT")
+    assert c.get(voci[0]["url"]).status_code == 404
+
+
+def test_relinker_singolo_importato_come_playlist():
+    def gestore(r):
+        if str(r.url) == canali_tv.FONTE_NAZIONALI:
+            return httpx.Response(200, text=NAZIONALI.replace(RAI, RAI + ".htm?cont=uno"))
+        return httpx.Response(503)
+
+    async def prova():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(gestore)) as c:
+            archivio = ArchivioFinto()
+            elenco = await canali_tv.elenco(c, archivio, valore="si", paese="IT", solo_nazionali=True)
+            assert canali_tv.leggi(elenco)[0]["url"] == "http://cerca:8000/canali.m3u?diretta=1"
+            assert await canali_tv.diretta(c, archivio, 1, valore="si", paese="IT") == RAI + ".htm?cont=uno"
+
+    asyncio.run(prova())
+
+
+def test_il_rimando_non_esce_dai_server_video():
+    for url in ("https://mediapolis.rai.it@127.0.0.1/a", "https://falso.rai.it.example/a", "http://cerca:8000/a",
+                "https://localhost/a", "https://[::1]/a", "file:///etc/hosts", "https://.invalid\\.rai.it/a"):
+        assert not canali_tv._ammesso(url, rimando=True)
+    assert canali_tv._ammesso("https://n-5-2.eu.cdn-redge.media/a", rimando=True)
