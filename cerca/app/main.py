@@ -748,11 +748,16 @@ async def api_jellyfin_cerca(request: Request, q: str):
 
 
 @app.get("/canali.m3u")
-async def canali_m3u(request: Request, solo: str = ""):
+async def canali_m3u(request: Request, solo: str = "", diretta: int | None = None):
     """I canali gratuiti su Internet in ordine come sul televisore: li legge la TV in diretta di Jellyfin."""
     s = servizi(request)
+    if diretta is not None:
+        url = await canali_tv.diretta(s.client, s.archivio, diretta, valore=s.config.tv_internet, paese=s.config.paese)
+        if not url:
+            return Response(status_code=404)
+        return RedirectResponse(url, status_code=307, headers={"Cache-Control": "no-store"})
     testo = await canali_tv.elenco(s.client, s.archivio, valore=s.config.tv_internet, paese=s.config.paese,
-                                   solo_nazionali=solo == "nazionali")
+                                   solo_nazionali=solo == "nazionali", interno=request.url.hostname == "cerca")
     return Response(testo, media_type="audio/x-mpegurl", headers={"Cache-Control": "no-cache"})
 
 

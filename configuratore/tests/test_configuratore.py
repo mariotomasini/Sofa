@@ -1353,6 +1353,7 @@ def test_tv_internet_toglie_il_vecchio_elenco(monkeypatch):
     jellyfin.imposta_tv(jf, Impostazioni({}), Esito())
     assert ("DELETE", "/LiveTv/TunerHosts", "vecchio") in jf.chiamate
     assert ("POST", "/LiveTv/TunerHosts", "http://cerca:8000/canali.m3u") in jf.chiamate
+    assert ("POST", "/ScheduledTasks/Running/g", None) in jf.chiamate
     assert not any(c[0] == "DELETE" and c[2] == "mio" for c in jf.chiamate)  # gli elenchi tuoi restano
 
 
